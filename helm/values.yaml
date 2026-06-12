@@ -41,6 +41,7 @@ vectorDb:                 # ⇄ VECTOR_DB_* / EMBEDDING_DIM / VECTOR_DISTANCE_ME
   host: ""
   port: 6333
   existingSecret: ""      # apiKey 引用外部 Secret（键 api-key），不写明文
+  useTls: false           # ⇄ VECTOR_DB_USE_TLS：连接向量库是否走 TLS/https
   collectionPrefix: knowledge_atlas
   embeddingDim: 1536
   distanceMetric: cosine
@@ -54,11 +55,12 @@ objectStorage:            # ⇄ OBJECT_STORAGE_*
   region: ""
   existingSecret: ""      # accessKey / secretKey 引用外部 Secret，不写明文
 
-app:                      # ⇄ APP_SECRET_KEY / UPLOAD_* / RETRIEVAL_TOP_K
+app:                      # ⇄ APP_SECRET_KEY / UPLOAD_* / RETRIEVAL_TOP_K / CORS_ORIGINS
   existingSecret: ""      # APP_SECRET_KEY 引用外部 Secret（键 secret-key）
   uploadMaxSizeMb: 100
   uploadAllowedExtensions: "pdf,txt,md,docx"
   retrievalTopK: 5
+  corsOrigins: "http://localhost:17000,http://127.0.0.1:17000"  # ⇄ CORS_ORIGINS：允许跨域来源（逗号分隔）
 
 otel:                     # ⇄ OTEL_*
   tracesEnabled: false

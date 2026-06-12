@@ -15,25 +15,15 @@ filter   : {字段: 精确匹配值} 翻译为 Milvus 布尔表达式 `k == "v" 
 
 from __future__ import annotations
 
-import asyncio
-import importlib
 import json
-from typing import Any, Callable, TypeVar
+from functools import partial
+from typing import Any
 
-from .base import SearchHit, VectorDBAdapter, VectorPoint
+from app.services._sdk import SyncSDKMixin, require
 
-_T = TypeVar("_T")
+from .base import SearchHit, VectorDBAdapter, VectorPoint, normalize_metric
 
-
-def _require(module: str, pip_package: str) -> Any:
-    """懒加载 SDK；未安装时给出清晰的缺包错误。"""
-    try:
-        return importlib.import_module(module)
-    except ImportError as exc:
-        raise RuntimeError(
-            f"缺少 Python 包 '{module}'（Milvus provider 需要）。"
-            f"请安装：pip install {pip_package}"
-        ) from exc
+_require = partial(require, provider="Milvus")
 
 
 def _filter_expr(filter: dict | None) -> str:
@@ -51,7 +41,7 @@ def _filter_expr(filter: dict | None) -> str:
     return " and ".join(parts)
 
 
-class Adapter(VectorDBAdapter):
+class Adapter(SyncSDKMixin, VectorDBAdapter):
     """Milvus 适配器：MilvusClient，懒初始化并缓存。"""
 
     _PROVIDER: str = "Milvus"
@@ -65,30 +55,15 @@ class Adapter(VectorDBAdapter):
         if self._client is None:
             pymilvus = _require("pymilvus", "pymilvus")
             s = self._settings
-            uri = f"http://{s.VECTOR_DB_HOST}:{s.VECTOR_DB_PORT}"
+            scheme = "https" if getattr(s, "VECTOR_DB_USE_TLS", False) else "http"
+            uri = f"{scheme}://{s.VECTOR_DB_HOST}:{s.VECTOR_DB_PORT}"
             token = str(getattr(s, "VECTOR_DB_API_KEY", "") or "")
             self._client = pymilvus.MilvusClient(uri=uri, token=token)
         return self._client
 
     @staticmethod
     def _metric_type(metric: str) -> str:
-        metric_map = {
-            "cosine": "COSINE",
-            "l2": "L2",
-            "euclid": "L2",
-            "euclidean": "L2",
-            "ip": "IP",
-            "dot": "IP",
-        }
-        return metric_map.get(metric.lower(), "COSINE")
-
-    async def _run(self, fn: Callable[[], _T], op: str) -> _T:
-        try:
-            return await asyncio.to_thread(fn)
-        except RuntimeError:
-            raise
-        except Exception as exc:
-            raise RuntimeError(f"{self._PROVIDER} {op} 失败：{exc}") from exc
+        return {"cosine": "COSINE", "l2": "L2", "ip": "IP"}[normalize_metric(metric)]
 
     # ------------------------------------------------------------- 接口实现
     async def ensure_collection(self, name: str, dim: int, metric: str) -> None:

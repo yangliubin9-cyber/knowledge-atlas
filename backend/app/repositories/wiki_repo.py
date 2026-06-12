@@ -17,6 +17,13 @@ class WikiRepository:
         result = await self._session.execute(stmt)
         return list(result.scalars().all())
 
+    async def list_meta(self) -> list:
+        """只取 slug/kind/title 的轻量列表（ingest 提示词清单 / 总览重建用）。"""
+        result = await self._session.execute(
+            select(WikiPage.slug, WikiPage.kind, WikiPage.title).order_by(WikiPage.updated_at.desc())
+        )
+        return list(result.all())
+
     async def get_by_slug(self, slug: str) -> WikiPage | None:
         result = await self._session.execute(select(WikiPage).where(WikiPage.slug == slug))
         return result.scalars().first()
@@ -70,3 +77,14 @@ class WikiRepository:
         stmt = select(WikiPage).where(cast(WikiPage.source_ids, String).like(f'%{source_id}%'))
         result = await self._session.execute(stmt)
         return list(result.scalars().all())
+
+    async def list_refs_by_source_ids(self, source_ids: list[str]) -> list:
+        """批量按 source_id 取关联页面，只 select slug/title/source_ids（chat 引用用）。"""
+        if not source_ids:
+            return []
+        conditions = [
+            cast(WikiPage.source_ids, String).like(f"%{sid}%") for sid in source_ids
+        ]
+        stmt = select(WikiPage.slug, WikiPage.title, WikiPage.source_ids).where(or_(*conditions))
+        result = await self._session.execute(stmt)
+        return list(result.all())

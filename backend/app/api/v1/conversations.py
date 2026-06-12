@@ -12,8 +12,8 @@ router = APIRouter(prefix="/conversations", tags=["conversations"])
 
 @router.get("", response_model=ListResponse[ConversationOut])
 async def list_conversations(usecase: ConversationUC):
-    items, total = await usecase.list()
-    return {"items": items, "total": total}
+    items = await usecase.list()
+    return ListResponse(items=items, total=len(items))
 
 
 @router.post("", response_model=ConversationOut, status_code=status.HTTP_201_CREATED)
@@ -33,8 +33,8 @@ async def delete_conversation(conversation_id: str, usecase: ConversationUC):
 
 @router.get("/{conversation_id}/messages", response_model=ListResponse[MessageOut])
 async def list_messages(conversation_id: str, usecase: ConversationUC):
-    items, total = await usecase.list_messages(conversation_id)
-    return {"items": items, "total": total}
+    items = await usecase.list_messages(conversation_id)
+    return ListResponse(items=items, total=len(items))
 
 
 @router.post("/{conversation_id}/messages")

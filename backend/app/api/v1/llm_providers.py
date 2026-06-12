@@ -11,8 +11,8 @@ router = APIRouter(prefix="/llm-providers", tags=["llm-providers"])
 
 @router.get("", response_model=ListResponse[ProviderOut])
 async def list_providers(usecase: ProviderUC):
-    items, total = await usecase.list()
-    return {"items": items, "total": total}
+    items = await usecase.list()
+    return ListResponse(items=items, total=len(items))
 
 
 @router.post("", response_model=ProviderOut, status_code=status.HTTP_201_CREATED)

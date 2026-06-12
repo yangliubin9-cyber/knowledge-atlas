@@ -16,30 +16,20 @@ SDK      : google-cloud-storage（pip install google-cloud-storage）
 
 from __future__ import annotations
 
-import asyncio
-import importlib
 from datetime import datetime, timezone
-from typing import Any, Callable, TypeVar
+from functools import partial
+from typing import Any
+
+from app.services._sdk import SyncSDKMixin, require
 
 from .base import ObjectInfo, ObjectStorageAdapter
 
-_T = TypeVar("_T")
-
 _EPOCH = datetime.fromtimestamp(0, tz=timezone.utc)
 
-
-def _require(module: str, pip_package: str) -> Any:
-    """懒加载 SDK；未安装时给出清晰的缺包错误。"""
-    try:
-        return importlib.import_module(module)
-    except ImportError as exc:
-        raise RuntimeError(
-            f"缺少 Python 包 '{module}'（Google Cloud Storage provider 需要）。"
-            f"请安装：pip install {pip_package}"
-        ) from exc
+_require = partial(require, provider="Google Cloud Storage")
 
 
-class Adapter(ObjectStorageAdapter):
+class Adapter(SyncSDKMixin, ObjectStorageAdapter):
     """GCS 适配器：storage.Client，懒初始化并缓存。"""
 
     _PROVIDER: str = "Google Cloud Storage"
@@ -76,14 +66,6 @@ class Adapter(ObjectStorageAdapter):
 
     def _get_bucket(self) -> Any:
         return self._get_client().bucket(self._bucket_name)
-
-    async def _run(self, fn: Callable[[], _T], op: str) -> _T:
-        try:
-            return await asyncio.to_thread(fn)
-        except RuntimeError:
-            raise
-        except Exception as exc:
-            raise RuntimeError(f"{self._PROVIDER} {op} 失败：{exc}") from exc
 
     # ------------------------------------------------------------- 接口实现
     async def put_object(

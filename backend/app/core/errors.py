@@ -37,6 +37,13 @@ class AppError(Exception):
         self.details = details or {}
 
 
+def ensure_found(obj, code: str, message: str):
+    """obj 为 None 时抛 404 AppError，否则原样返回（"查不到抛 404" 共享样板）。"""
+    if obj is None:
+        raise AppError(code, message, status.HTTP_404_NOT_FOUND)
+    return obj
+
+
 def _request_id(request: Request) -> str:
     rid = None
     try:

@@ -56,8 +56,8 @@ def get_stats_usecase(session: SessionDep) -> StatsUsecase:
     return StatsUsecase(session)
 
 
-def get_settings_usecase(session: SessionDep) -> SettingsUsecase:
-    return SettingsUsecase(session)
+def get_settings_usecase(session: SessionDep, settings: SettingsDep) -> SettingsUsecase:
+    return SettingsUsecase(session, settings)
 
 
 def get_ingest_usecase(request: Request) -> IngestUsecase:

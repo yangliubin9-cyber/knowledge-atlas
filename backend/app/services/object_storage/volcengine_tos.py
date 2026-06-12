@@ -12,27 +12,17 @@ SDK      : tos（pip install tos，火山引擎官方 Python SDK）
 
 from __future__ import annotations
 
-import asyncio
-import importlib
-from typing import Any, Callable, TypeVar
+from functools import partial
+from typing import Any
+
+from app.services._sdk import SyncSDKMixin, require
 
 from .base import ObjectInfo, ObjectStorageAdapter
 
-_T = TypeVar("_T")
+_require = partial(require, provider="火山引擎 TOS")
 
 
-def _require(module: str, pip_package: str) -> Any:
-    """懒加载 SDK；未安装时给出清晰的缺包错误。"""
-    try:
-        return importlib.import_module(module)
-    except ImportError as exc:
-        raise RuntimeError(
-            f"缺少 Python 包 '{module}'（火山引擎 TOS provider 需要）。"
-            f"请安装：pip install {pip_package}"
-        ) from exc
-
-
-class Adapter(ObjectStorageAdapter):
+class Adapter(SyncSDKMixin, ObjectStorageAdapter):
     """火山引擎 TOS 适配器：TosClientV2，懒初始化并缓存。"""
 
     _PROVIDER: str = "火山引擎 TOS"
@@ -57,14 +47,6 @@ class Adapter(ObjectStorageAdapter):
                 region=str(getattr(s, "OBJECT_STORAGE_REGION", "") or ""),
             )
         return self._client
-
-    async def _run(self, fn: Callable[[], _T], op: str) -> _T:
-        try:
-            return await asyncio.to_thread(fn)
-        except RuntimeError:
-            raise
-        except Exception as exc:
-            raise RuntimeError(f"{self._PROVIDER} {op} 失败：{exc}") from exc
 
     # ------------------------------------------------------------- 接口实现
     async def put_object(

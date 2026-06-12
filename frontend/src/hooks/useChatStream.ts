@@ -128,27 +128,26 @@ export function useChatStream({ conversationId, onConversationCreated }: UseChat
         abortRef.current = null;
         busyRef.current = false;
         const finalError = streamError;
-        setStreaming((s) => ({
-          content: '',
-          citations: [],
-          isStreaming: false,
-          error: finalError,
-          // 出错时保留乐观用户消息会造成困惑，统一清空，错误条幅单独展示
-          pendingUserMessage: null,
-          ...(finalError !== null ? { content: s.content } : {}),
-        }));
+        setStreaming((s) => {
+          // 出错时保留已收到的部分回复便于排查；成功路径清空交还给 refetch 列表
+          const content = finalError !== null ? s.content : '';
+          return {
+            content,
+            citations: [],
+            isStreaming: false,
+            error: finalError,
+            // 出错时保留乐观用户消息会造成困惑，统一清空，错误条幅单独展示
+            pendingUserMessage: null,
+          };
+        });
       }
     },
     [conversationId, onConversationCreated, qc],
   );
 
-  const stop = useCallback((): void => {
-    abortRef.current?.abort();
-  }, []);
-
   const clearError = useCallback((): void => {
     setStreaming((s) => ({ ...s, error: null, content: '' }));
   }, []);
 
-  return { streaming, send, stop, clearError };
+  return { streaming, send, clearError };
 }

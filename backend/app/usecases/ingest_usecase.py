@@ -5,10 +5,12 @@ LLM-Wiki 模式：原始资料 -> wiki 页面（slug=index 总览页自动维护
 """
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import re
 import uuid
+from typing import Callable
 
 import structlog
 
@@ -25,6 +27,11 @@ logger = structlog.get_logger("ingest")
 
 # ---------- 纯函数：抽文本 / 分块 / 解析 ----------
 
+def file_ext(filename: str) -> str:
+    """取小写扩展名（不带点）；无扩展名返回 ''。"""
+    return filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+
+
 def _decode_text(data: bytes) -> str:
     # utf-8-sig 剥掉 Windows 记事本/PowerShell 写入的 BOM；GBK 兜底兼容中文 Windows 旧文本
     try:
@@ -36,22 +43,35 @@ def _decode_text(data: bytes) -> str:
             return data.decode("utf-8", errors="replace")
 
 
+def _extract_pdf(data: bytes) -> str:
+    from pypdf import PdfReader
+
+    reader = PdfReader(io.BytesIO(data))
+    return "\n\n".join((page.extract_text() or "") for page in reader.pages)
+
+
+def _extract_docx(data: bytes) -> str:
+    from docx import Document
+
+    doc = Document(io.BytesIO(data))
+    return "\n".join(p.text for p in doc.paragraphs)
+
+
+# extractor 注册表：扩展名 -> 抽文本函数；UPLOAD_ALLOWED_EXTENSIONS 启动校验须是其子集
+EXTRACTORS: dict[str, Callable[[bytes], str]] = {
+    "txt": _decode_text,
+    "md": _decode_text,
+    "pdf": _extract_pdf,
+    "docx": _extract_docx,
+}
+
+
 def extract_text(filename: str, data: bytes) -> str:
-    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
-    if ext in {"txt", "md"}:
+    extractor = EXTRACTORS.get(file_ext(filename))
+    if extractor is None:
+        # 兜底按文本处理
         return _decode_text(data)
-    if ext == "pdf":
-        from pypdf import PdfReader
-
-        reader = PdfReader(io.BytesIO(data))
-        return "\n\n".join((page.extract_text() or "") for page in reader.pages)
-    if ext == "docx":
-        from docx import Document
-
-        doc = Document(io.BytesIO(data))
-        return "\n".join(p.text for p in doc.paragraphs)
-    # 兜底按文本处理
-    return _decode_text(data)
+    return extractor(data)
 
 
 def chunk_text(text: str, size: int = constants.CHUNK_SIZE, overlap: int = constants.CHUNK_OVERLAP) -> list[str]:
@@ -71,7 +91,9 @@ def chunk_text(text: str, size: int = constants.CHUNK_SIZE, overlap: int = const
 
 def chunk_point_id(source_id: str, index: int) -> str:
     """chunk 向量点 ID 确定性派生（uuid5），删除 source 时可反推清理。"""
-    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"knowledge-atlas:{source_id}:{index}"))
+    return str(
+        uuid.uuid5(uuid.NAMESPACE_URL, f"{constants.VECTOR_POINT_ID_NAMESPACE}:{source_id}:{index}")
+    )
 
 
 def slugify(value: str, fallback_prefix: str = "page") -> str:
@@ -164,18 +186,20 @@ class IngestUsecase:
             await session.commit()
             object_key, filename, title = source.object_key, source.original_filename, source.title
 
-        # 2) 取文件并抽文本
+        # 2) 取文件并抽文本（PDF/DOCX 为同步 CPU 解析，走线程池避免卡事件循环）
         data = await self._storage.get_object(object_key)
-        text = extract_text(filename, data)
+        text = await asyncio.to_thread(extract_text, filename, data)
         if not text.strip():
             raise RuntimeError("no extractable text in document")
 
         # 3) LLM 提炼 wiki（不可用/失败则降级）
         async with self._session_factory() as session:
             wiki_repo = WikiRepository(session)
-            summary, pages = await self._generate_wiki(session, title, text, log)
+            # 全量页面元信息只查一次：wiki 生成提示词与总览重建共用
+            existing_meta = await wiki_repo.list_meta()
+            summary, pages = await self._generate_wiki(session, title, text, existing_meta, log)
             if summary is None:
-                summary = text[:500]
+                summary = text[: constants.FALLBACK_SUMMARY_MAX_CHARS]
             if not pages:
                 pages = [
                     {
@@ -185,19 +209,23 @@ class IngestUsecase:
                         "content": f"# {title}\n\n{summary}",
                     }
                 ]
+            # slug -> (kind, title)：已有页 + 本次新 upsert 页（内存合并，免二次全量查询）
+            pages_meta: dict[str, tuple[str, str]] = {m.slug: (m.kind, m.title) for m in existing_meta}
             for page in pages:
                 kind = page.get("kind") if page.get("kind") in constants.WIKI_KINDS else "concept"
                 slug = slugify(str(page.get("slug") or page.get("title") or ""))
-                if slug in {constants.OVERVIEW_SLUG, constants.LINT_REPORT_SLUG}:
+                if slug in constants.SYSTEM_WIKI_SLUGS:
                     continue
+                page_title = str(page.get("title") or slug)
                 await wiki_repo.upsert(
                     slug=slug,
-                    title=str(page.get("title") or slug),
+                    title=page_title,
                     kind=kind,
                     content=str(page.get("content") or ""),
                     source_id=source_id,
                 )
-            await self._rebuild_overview(wiki_repo)
+                pages_meta[slug] = (kind, page_title)
+            await self._rebuild_overview(wiki_repo, pages_meta)
 
             src_repo = SourceRepository(session)
             source = await src_repo.get(source_id)
@@ -211,9 +239,7 @@ class IngestUsecase:
             emb = await resolve_embedding(session, self._settings)
         if emb and chunks:
             client, emb_model = emb
-            vectors: list[list[float]] = []
-            for i in range(0, len(chunks), constants.EMBED_BATCH_SIZE):
-                vectors.extend(await client.embed(chunks[i:i + constants.EMBED_BATCH_SIZE], emb_model))
+            vectors = await self._embed_chunks(client, emb_model, chunks)
             dim = len(vectors[0]) if vectors else self._settings.EMBEDDING_DIM
             collection = self._settings.vector_chunks_collection
             await self._vector_db.ensure_collection(collection, dim, self._settings.VECTOR_DISTANCE_METRIC)
@@ -241,7 +267,25 @@ class IngestUsecase:
                 await session.commit()
         log.info("ingest_completed")
 
-    async def _generate_wiki(self, session, title: str, text: str, log) -> tuple[str | None, list[dict]]:
+    @staticmethod
+    async def _embed_chunks(client, emb_model: str, chunks: list[str]) -> list[list[float]]:
+        """批量 embedding：批次并发（信号量限流）+ 保序回填。"""
+        semaphore = asyncio.Semaphore(constants.EMBED_MAX_CONCURRENCY)
+        batches = [
+            chunks[i:i + constants.EMBED_BATCH_SIZE]
+            for i in range(0, len(chunks), constants.EMBED_BATCH_SIZE)
+        ]
+
+        async def _embed_batch(batch: list[str]) -> list[list[float]]:
+            async with semaphore:
+                return await client.embed(batch, emb_model)
+
+        results = await asyncio.gather(*(_embed_batch(batch) for batch in batches))
+        return [vector for batch_vectors in results for vector in batch_vectors]
+
+    async def _generate_wiki(
+        self, session, title: str, text: str, existing_meta: list, log
+    ) -> tuple[str | None, list[dict]]:
         """有可用 LLM 时提炼 summary + wiki 页；失败降级返回 (None, [])。"""
         try:
             _, client, model = await resolve_chat(session, self._settings)
@@ -250,18 +294,19 @@ class IngestUsecase:
             return None, []
         try:
             wiki_repo = WikiRepository(session)
-            existing = await wiki_repo.list()
             existing_lines = "\n".join(
-                f"- {p.slug} | {p.kind} | {p.title}"
-                for p in existing
-                if p.slug not in {constants.OVERVIEW_SLUG, constants.LINT_REPORT_SLUG}
+                f"- {m.slug} | {m.kind} | {m.title}"
+                for m in existing_meta
+                if m.slug not in constants.SYSTEM_WIKI_SLUGS
             ) or "（暂无）"
             overview = await wiki_repo.get_by_slug(constants.OVERVIEW_SLUG)
             prompt = WIKI_GEN_PROMPT.format(
                 existing_pages=existing_lines,
-                overview=(overview.content[:1500] if overview else "（暂无）"),
+                overview=(
+                    overview.content[: constants.WIKI_GEN_OVERVIEW_MAX_CHARS] if overview else "（暂无）"
+                ),
                 title=title,
-                document=text[:8000],
+                document=text[: constants.WIKI_GEN_DOC_MAX_CHARS],
             )
             raw = await client.chat([{"role": "user", "content": prompt}], model)
             parsed = parse_llm_json(raw)
@@ -274,22 +319,26 @@ class IngestUsecase:
             log.warning("ingest_llm_degraded", error=str(exc)[:200])
             return None, []
 
-    async def _rebuild_overview(self, wiki_repo: WikiRepository) -> None:
-        """重建 slug=index 的总览页（确定性生成，不依赖 LLM）。"""
-        pages = await wiki_repo.list()
-        groups: dict[str, list] = {}
-        for page in pages:
-            if page.slug in {constants.OVERVIEW_SLUG, constants.LINT_REPORT_SLUG}:
+    async def _rebuild_overview(
+        self, wiki_repo: WikiRepository, pages_meta: dict[str, tuple[str, str]]
+    ) -> None:
+        """重建 slug=index 的总览页（确定性生成，不依赖 LLM）。
+
+        pages_meta: slug -> (kind, title)，由调用方内存合并，避免二次全量查询。
+        """
+        groups: dict[str, list[tuple[str, str]]] = {}
+        for slug, (kind, page_title) in pages_meta.items():
+            if slug in constants.SYSTEM_WIKI_SLUGS:
                 continue
-            groups.setdefault(page.kind, []).append(page)
+            groups.setdefault(kind, []).append((slug, page_title))
         kind_names = {"entity": "实体", "concept": "概念", "source-summary": "文档摘要", "overview": "总览"}
         lines = ["# 知识库总览", "", "本页由系统自动维护，汇总全部 wiki 页面。", ""]
         for kind in ("concept", "entity", "source-summary"):
             if kind not in groups:
                 continue
             lines.append(f"## {kind_names.get(kind, kind)}")
-            for page in sorted(groups[kind], key=lambda p: p.slug):
-                lines.append(f"- [{page.title}]({page.slug})")
+            for slug, page_title in sorted(groups[kind]):
+                lines.append(f"- [{page_title}]({slug})")
             lines.append("")
         await wiki_repo.upsert(
             slug=constants.OVERVIEW_SLUG,

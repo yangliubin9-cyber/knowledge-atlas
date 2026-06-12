@@ -23,6 +23,7 @@ cache:
 vectorDb:
   provider: qdrant                      # 10 provider 可选（⇄ VECTOR_DB_PROVIDER）
   host: "qdrant.customer.local"         # ⇄ VECTOR_DB_HOST
+  useTls: false                         # ⇄ VECTOR_DB_USE_TLS：客户向量库启用 https 时置 true
   existingSecret: "knowledge-atlas-vectordb"  # SECRET（api-key）
 
 objectStorage:
@@ -33,6 +34,7 @@ objectStorage:
 
 app:
   existingSecret: "knowledge-atlas-app" # SECRET（APP_SECRET_KEY，LLM Key 静态加密）
+  corsOrigins: "https://app.customer.local"  # ⇄ CORS_ORIGINS：允许跨域来源（客户前端域名，逗号分隔）
 
 ingress:
   enabled: true

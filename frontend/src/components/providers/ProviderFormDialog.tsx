@@ -23,6 +23,7 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { useCreateProvider, useUpdateProvider } from '@/hooks/useProviders';
+import { getErrorMessage } from '@/lib/utils';
 
 interface FormState {
   name: string;
@@ -127,7 +128,7 @@ export function ProviderFormDialog({
       payload.api_key = form.apiKey.trim();
     }
     const onError = (err: unknown): void => {
-      setError(err instanceof Error ? err.message : '保存失败');
+      setError(getErrorMessage(err, '保存失败'));
     };
     const onSuccess = (): void => onOpenChange(false);
     if (isEdit) {

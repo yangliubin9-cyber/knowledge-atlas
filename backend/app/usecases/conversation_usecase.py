@@ -1,11 +1,10 @@
 """会话 CRUD usecase。"""
 from __future__ import annotations
 
-from fastapi import status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import constants
-from app.core.errors import AppError
+from app.core.errors import ensure_found
 from app.models import Conversation, Message
 from app.repositories.conversation_repo import ConversationRepository
 
@@ -16,15 +15,14 @@ class ConversationUsecase:
         self._repo = ConversationRepository(session)
 
     async def _get_or_404(self, conversation_id: str) -> Conversation:
-        conversation = await self._repo.get(conversation_id)
-        if conversation is None:
-            raise AppError(constants.CONVERSATION_NOT_FOUND,
-                           f"conversation not found: {conversation_id}", status.HTTP_404_NOT_FOUND)
-        return conversation
+        return ensure_found(
+            await self._repo.get(conversation_id),
+            constants.CONVERSATION_NOT_FOUND,
+            f"conversation not found: {conversation_id}",
+        )
 
-    async def list(self) -> tuple[list[Conversation], int]:
-        items = await self._repo.list()
-        return items, len(items)
+    async def list(self) -> list[Conversation]:
+        return await self._repo.list()
 
     async def get(self, conversation_id: str) -> Conversation:
         return await self._get_or_404(conversation_id)
@@ -39,7 +37,6 @@ class ConversationUsecase:
         await self._repo.delete(conversation)
         await self._session.commit()
 
-    async def list_messages(self, conversation_id: str) -> tuple[list[Message], int]:
+    async def list_messages(self, conversation_id: str) -> list[Message]:
         await self._get_or_404(conversation_id)
-        messages = await self._repo.list_messages(conversation_id)
-        return messages, len(messages)
+        return await self._repo.list_messages(conversation_id)

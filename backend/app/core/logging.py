@@ -31,7 +31,3 @@ def setup_logging(level: str = "INFO") -> None:
         logger_factory=structlog.PrintLoggerFactory(sys.stdout),
         cache_logger_on_first_use=True,
     )
-
-
-def get_logger(name: str = "app") -> structlog.stdlib.BoundLogger:
-    return structlog.get_logger(name)

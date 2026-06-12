@@ -14,13 +14,15 @@ export interface LlmProvider {
   name: string;
   type: ProviderType;
   base_url: string;
-  api_key_masked: string;
+  /** 仅 mask 形式（sk-...abcd），后端禁回明文 */
+  api_key: string;
   models: string[];
   default_model: string | null;
   embedding_model: string | null;
   is_default: boolean;
   enabled: boolean;
   created_at: string;
+  updated_at: string;
 }
 
 export interface LlmProviderInput {
@@ -111,15 +113,11 @@ export interface WikiPage extends WikiPageSummary {
   content: string;
 }
 
-export interface WikiLintIssue {
-  severity?: string;
-  page_slug?: string;
-  message: string;
-}
-
+/** POST /v1/wiki/lint 固定返回：报告已存为 slug 对应的 wiki 页 */
 export interface WikiLintResult {
-  report?: string;
-  issues?: WikiLintIssue[];
+  slug: string;
+  title: string;
+  report: string;
 }
 
 /* ---------- 统计与设置 ---------- */
@@ -131,10 +129,19 @@ export interface Stats {
   providers: number;
 }
 
+/** 检索 top_k 合法范围（与后端 AppSettingsPatch 的 ge/le 约束一致） */
+export const TOP_K_MIN = 1;
+export const TOP_K_MAX = 50;
+
 export interface AppSettings {
-  chat_provider_id: string | null;
-  chat_model: string | null;
+  default_provider_id: string | null;
+  default_model: string | null;
   embedding_provider_id: string | null;
   embedding_model: string | null;
-  retrieval_top_k: number;
+  retrieval_top_k: number | null;
+  /** 只读：允许上传的扩展名（不含点，如 ["pdf","txt","md","docx"]） */
+  upload_allowed_extensions: string[];
+  /** 只读：单文件上传大小上限（MB） */
+  upload_max_size_mb: number;
+  updated_at: string;
 }

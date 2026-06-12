@@ -24,6 +24,7 @@ from app.core.observability import RequestContextMiddleware
 from app.models import Base
 from app.services.cache import get_cache_adapter
 from app.services.database import get_database_adapter
+from app.services.llm.base import aclose_shared_client
 from app.services.object_storage import get_object_storage_adapter
 from app.services.vector_db import get_vector_db_adapter
 
@@ -69,6 +70,7 @@ async def lifespan(app: FastAPI):
 
     db_adapter = get_database_adapter(settings)
     app.state.settings = settings
+    app.state.db_adapter = db_adapter
     app.state.engine = create_async_engine(db_adapter.get_async_url(), **db_adapter.engine_kwargs())
     app.state.session_factory = async_sessionmaker(app.state.engine, expire_on_commit=False)
     app.state.object_storage = get_object_storage_adapter(settings)
@@ -86,6 +88,10 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         await app.state.engine.dispose()
+        try:
+            await aclose_shared_client()
+        except Exception:
+            pass
         for adapter in (app.state.cache, app.state.vector_db):
             aclose = getattr(adapter, "aclose", None)
             if aclose is not None:
@@ -110,10 +116,7 @@ def create_app() -> FastAPI:
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[
-            "http://localhost:17000",
-            "http://127.0.0.1:17000",
-        ],
+        allow_origins=settings.cors_origins,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],

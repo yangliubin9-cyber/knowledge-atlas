@@ -17,29 +17,19 @@ ID 约定  : Weaviate 仅接受 UUID 作为对象 id，因此用 uuid5(原始 id
 
 from __future__ import annotations
 
-import asyncio
-import importlib
-from typing import Any, Callable, TypeVar
+from functools import partial
+from typing import Any
 
-from .base import SearchHit, VectorDBAdapter, VectorPoint
+from app.services._sdk import SyncSDKMixin, require
 
-_T = TypeVar("_T")
+from .base import SearchHit, VectorDBAdapter, VectorPoint, normalize_metric
 
 _ORIG_ID_PROP = "orig_id"
 
-
-def _require(module: str, pip_package: str) -> Any:
-    """懒加载 SDK；未安装时给出清晰的缺包错误。"""
-    try:
-        return importlib.import_module(module)
-    except ImportError as exc:
-        raise RuntimeError(
-            f"缺少 Python 包 '{module}'（Weaviate provider 需要）。"
-            f"请安装：pip install {pip_package}"
-        ) from exc
+_require = partial(require, provider="Weaviate")
 
 
-class Adapter(VectorDBAdapter):
+class Adapter(SyncSDKMixin, VectorDBAdapter):
     """Weaviate v4 适配器：connect_to_custom，懒初始化并缓存。"""
 
     _PROVIDER: str = "Weaviate"
@@ -74,15 +64,6 @@ class Adapter(VectorDBAdapter):
             )
         return self._client
 
-    async def _run(self, fn: Callable[[], _T], op: str) -> _T:
-        """同步 SDK 调用统一走线程池，并把 SDK 异常包装为 RuntimeError。"""
-        try:
-            return await asyncio.to_thread(fn)
-        except RuntimeError:
-            raise
-        except Exception as exc:
-            raise RuntimeError(f"{self._PROVIDER} {op} 失败：{exc}") from exc
-
     # ------------------------------------------------------------- 接口实现
     async def ensure_collection(self, name: str, dim: int, metric: str) -> None:
         def _do() -> None:
@@ -94,12 +75,9 @@ class Adapter(VectorDBAdapter):
             metric_map = {
                 "cosine": wvc.VectorDistances.COSINE,
                 "l2": wvc.VectorDistances.L2_SQUARED,
-                "euclid": wvc.VectorDistances.L2_SQUARED,
-                "euclidean": wvc.VectorDistances.L2_SQUARED,
-                "dot": wvc.VectorDistances.DOT,
                 "ip": wvc.VectorDistances.DOT,
             }
-            distance = metric_map.get(metric.lower(), wvc.VectorDistances.COSINE)
+            distance = metric_map[normalize_metric(metric)]
             client.collections.create(
                 name=cls,
                 vectorizer_config=wvc.Configure.Vectorizer.none(),

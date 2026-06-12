@@ -1,12 +1,11 @@
 """wiki usecase：页面查询 + LLM 巡检（lint：矛盾/孤页/缺口）。"""
 from __future__ import annotations
 
-from fastapi import status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import constants
 from app.core.config import Settings
-from app.core.errors import AppError
+from app.core.errors import ensure_found
 from app.models import WikiPage
 from app.repositories.wiki_repo import WikiRepository
 from app.usecases.llm_support import resolve_chat
@@ -31,16 +30,15 @@ class WikiUsecase:
         self._settings = settings
         self._repo = WikiRepository(session)
 
-    async def list(self, kind: str | None) -> tuple[list[WikiPage], int]:
-        pages = await self._repo.list(kind=kind)
-        return pages, len(pages)
+    async def list(self, kind: str | None) -> list[WikiPage]:
+        return await self._repo.list(kind=kind)
 
     async def get_by_slug(self, slug: str) -> WikiPage:
-        page = await self._repo.get_by_slug(slug)
-        if page is None:
-            raise AppError(constants.WIKI_PAGE_NOT_FOUND, f"wiki page not found: {slug}",
-                           status.HTTP_404_NOT_FOUND)
-        return page
+        return ensure_found(
+            await self._repo.get_by_slug(slug),
+            constants.WIKI_PAGE_NOT_FOUND,
+            f"wiki page not found: {slug}",
+        )
 
     async def lint(self) -> tuple[str, str]:
         """LLM 巡检全部页面，报告存为 slug=lint-report 的 wiki 页。返回 (slug, report)。"""
@@ -51,7 +49,8 @@ class WikiUsecase:
         else:
             _, client, model = await resolve_chat(self._session, self._settings)
             lines = [
-                f"- [{p.slug}] ({p.kind}) {p.title}: {p.content[:300].replace(chr(10), ' ')}"
+                f"- [{p.slug}] ({p.kind}) {p.title}: "
+                f"{p.content[: constants.LINT_PAGE_SUMMARY_MAX_CHARS].replace(chr(10), ' ')}"
                 for p in pages
             ]
             report = await client.chat(

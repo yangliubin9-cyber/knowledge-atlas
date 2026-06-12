@@ -16,28 +16,22 @@ URL      : async → oracle+oracledb_async://user:pass@host:port/?service_name=D
 
 from __future__ import annotations
 
-import importlib
+from functools import partial
 from typing import Any
 from urllib.parse import quote_plus
 
+from app.services._sdk import require
+
 from .base import DatabaseAdapter
 
-
-def _require(module: str, pip_package: str) -> Any:
-    """懒加载 SDK；未安装时给出清晰的缺包错误。"""
-    try:
-        return importlib.import_module(module)
-    except ImportError as exc:
-        raise RuntimeError(
-            f"缺少 Python 包 '{module}'（Oracle provider 需要）。"
-            f"请安装：pip install {pip_package}"
-        ) from exc
+_require = partial(require, provider="Oracle")
 
 
 class Adapter(DatabaseAdapter):
     """Oracle 适配器：oracle+oracledb_async（async）/ oracle+oracledb（sync）。"""
 
     _PROVIDER: str = "Oracle"
+    _HEALTH_CHECK_SQL: str = "SELECT 1 FROM DUAL"
 
     def __init__(self, settings: Any) -> None:
         self._settings = settings

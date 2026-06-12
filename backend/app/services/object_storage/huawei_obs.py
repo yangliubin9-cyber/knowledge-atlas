@@ -15,25 +15,15 @@ SDK      : esdk-obs-python（pip install esdk-obs-python，import 名为 obs）
 
 from __future__ import annotations
 
-import asyncio
-import importlib
 from datetime import datetime, timezone
-from typing import Any, Callable, TypeVar
+from functools import partial
+from typing import Any
+
+from app.services._sdk import SyncSDKMixin, require
 
 from .base import ObjectInfo, ObjectStorageAdapter
 
-_T = TypeVar("_T")
-
-
-def _require(module: str, pip_package: str) -> Any:
-    """懒加载 SDK；未安装时给出清晰的缺包错误。"""
-    try:
-        return importlib.import_module(module)
-    except ImportError as exc:
-        raise RuntimeError(
-            f"缺少 Python 包 '{module}'（华为云 OBS provider 需要）。"
-            f"请安装：pip install {pip_package}"
-        ) from exc
+_require = partial(require, provider="华为云 OBS")
 
 
 def _parse_datetime(value: Any) -> datetime:
@@ -55,7 +45,7 @@ def _parse_datetime(value: Any) -> datetime:
     raise RuntimeError(f"华为云 OBS 返回了无法解析的时间戳：{value!r}")
 
 
-class Adapter(ObjectStorageAdapter):
+class Adapter(SyncSDKMixin, ObjectStorageAdapter):
     """华为云 OBS 适配器：ObsClient，懒初始化并缓存。"""
 
     _PROVIDER: str = "华为云 OBS"
@@ -88,14 +78,6 @@ class Adapter(ObjectStorageAdapter):
                 f"code={getattr(resp, 'errorCode', None)} "
                 f"message={getattr(resp, 'errorMessage', None)}"
             )
-
-    async def _run(self, fn: Callable[[], _T], op: str) -> _T:
-        try:
-            return await asyncio.to_thread(fn)
-        except RuntimeError:
-            raise
-        except Exception as exc:
-            raise RuntimeError(f"{self._PROVIDER} {op} 失败：{exc}") from exc
 
     # ------------------------------------------------------------- 接口实现
     async def put_object(

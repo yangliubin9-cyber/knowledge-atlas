@@ -11,8 +11,8 @@ router = APIRouter(tags=["wiki"])
 
 @router.get("/wiki-pages", response_model=ListResponse[WikiPageListItem])
 async def list_wiki_pages(usecase: WikiUC, kind: str | None = Query(default=None)):
-    items, total = await usecase.list(kind)
-    return {"items": items, "total": total}
+    items = await usecase.list(kind)
+    return ListResponse(items=items, total=len(items))
 
 
 @router.get("/wiki-pages/{slug}", response_model=WikiPageOut)

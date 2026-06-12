@@ -15,15 +15,16 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useAppSettings } from '@/hooks/useSettings';
 import { useDeleteSource, useReingestSource, useSources, useUploadSource } from '@/hooks/useSources';
-import { formatBytes, formatRelativeTime } from '@/lib/utils';
-import { cn } from '@/lib/utils';
+import { cn, formatBytes, formatRelativeTime, getErrorMessage } from '@/lib/utils';
 
-const ACCEPTED_EXTENSIONS = ['.pdf', '.txt', '.md', '.docx'];
+/** 设置接口未返回白名单时的兜底（与后端默认配置一致，不含点） */
+const DEFAULT_ALLOWED_EXTENSIONS = ['pdf', 'txt', 'md', 'docx'];
 
-function isAccepted(file: File): boolean {
+function isAccepted(file: File, allowedExtensions: string[]): boolean {
   const name = file.name.toLowerCase();
-  return ACCEPTED_EXTENSIONS.some((ext) => name.endsWith(ext));
+  return allowedExtensions.some((ext) => name.endsWith(`.${ext}`));
 }
 
 function StatusBadge({ status }: { status: SourceStatus }): JSX.Element {
@@ -124,21 +125,29 @@ function SourceRow({ source }: { source: Source }): JSX.Element {
 /** 上传文档（按钮 + 拖拽区）+ 文档列表（状态轮询） */
 export function SourcePanel(): JSX.Element {
   const sourcesQuery = useSources();
+  const settingsQuery = useAppSettings();
   const upload = useUploadSource();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
+  // 白名单单一来源：GET /settings 的 upload_allowed_extensions；未返回时兜底默认值
+  const configuredExtensions = settingsQuery.data?.upload_allowed_extensions ?? [];
+  const allowedExtensions =
+    configuredExtensions.length > 0 ? configuredExtensions : DEFAULT_ALLOWED_EXTENSIONS;
+
   const handleFiles = (files: FileList | File[]): void => {
     setUploadError(null);
     for (const file of Array.from(files)) {
-      if (!isAccepted(file)) {
-        setUploadError(`不支持的文件类型：${file.name}（仅支持 pdf / txt / md / docx）`);
+      if (!isAccepted(file, allowedExtensions)) {
+        setUploadError(
+          `不支持的文件类型：${file.name}（仅支持 ${allowedExtensions.join(' / ')}）`,
+        );
         continue;
       }
       upload.mutate(file, {
         onError: (err) => {
-          setUploadError(err instanceof Error ? err.message : '上传失败');
+          setUploadError(getErrorMessage(err, '上传失败'));
         },
       });
     }
@@ -160,7 +169,7 @@ export function SourcePanel(): JSX.Element {
           ref={inputRef}
           type="file"
           multiple
-          accept={ACCEPTED_EXTENSIONS.join(',')}
+          accept={allowedExtensions.map((ext) => `.${ext}`).join(',')}
           className="hidden"
           onChange={(e) => {
             if (e.target.files !== null) {
@@ -191,7 +200,9 @@ export function SourcePanel(): JSX.Element {
         >
           <Upload className="h-5 w-5 text-muted-foreground" />
           <p className="text-sm text-foreground">拖拽文件到此处，或点击选择</p>
-          <p className="text-xs text-muted-foreground">支持 PDF / TXT / Markdown / DOCX</p>
+          <p className="text-xs text-muted-foreground">
+            支持 {allowedExtensions.map((ext) => ext.toUpperCase()).join(' / ')}
+          </p>
         </button>
         {uploadError !== null && <p className="text-xs text-destructive">{uploadError}</p>}
 

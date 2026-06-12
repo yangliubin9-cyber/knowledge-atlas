@@ -4,14 +4,14 @@ SSE 事件顺序：meta -> delta(多次) -> sources -> done；出错发 error。
 """
 from __future__ import annotations
 
+import asyncio
 import json
 
 import structlog
-from fastapi import status
 
 from app import constants
 from app.core.config import Settings
-from app.core.errors import AppError
+from app.core.errors import AppError, ensure_found
 from app.repositories.conversation_repo import ConversationRepository
 from app.repositories.settings_repo import SettingsRepository
 from app.repositories.wiki_repo import WikiRepository
@@ -54,10 +54,11 @@ class ChatUsecase:
 
     async def ensure_conversation(self, conversation_id: str) -> None:
         async with self._session_factory() as session:
-            conversation = await ConversationRepository(session).get(conversation_id)
-            if conversation is None:
-                raise AppError(constants.CONVERSATION_NOT_FOUND,
-                               f"conversation not found: {conversation_id}", status.HTTP_404_NOT_FOUND)
+            ensure_found(
+                await ConversationRepository(session).get(conversation_id),
+                constants.CONVERSATION_NOT_FOUND,
+                f"conversation not found: {conversation_id}",
+            )
 
     async def stream_reply(
         self,
@@ -68,6 +69,7 @@ class ChatUsecase:
         use_knowledge_base: bool,
     ):
         log = logger.bind(conversation_id=conversation_id)
+        title_task: asyncio.Task | None = None
         try:
             async with self._session_factory() as session:
                 conv_repo = ConversationRepository(session)
@@ -91,17 +93,21 @@ class ChatUsecase:
                 if use_knowledge_base:
                     context_blocks, citations = await self._retrieve(session, content)
 
-                history = await conv_repo.list_messages(conversation_id)
+                history = await conv_repo.list_messages(
+                    conversation_id, limit=constants.CHAT_HISTORY_LIMIT
+                )
+                # 首条用户消息：流式开始前预启动标题生成，收尾处 await
+                user_count = sum(1 for m in history if m.role == "user")
+                if user_count == 1:
+                    title_task = asyncio.create_task(self._make_title(client, model_name, content))
+
                 messages: list[dict] = []
                 if context_blocks:
                     messages.append({
                         "role": "system",
                         "content": SYSTEM_PROMPT_TEMPLATE.format(context="\n\n---\n\n".join(context_blocks)),
                     })
-                messages.extend(
-                    {"role": m.role, "content": m.content}
-                    for m in history[-constants.CHAT_HISTORY_LIMIT:]
-                )
+                messages.extend({"role": m.role, "content": m.content} for m in history)
 
                 # 流式回答
                 answer_parts: list[str] = []
@@ -121,18 +127,21 @@ class ChatUsecase:
                     citations=citations,
                 )
 
-                # 首条用户消息后自动生成会话标题
+                # 首条用户消息后自动生成会话标题（_make_title 内部异常已走截断兜底）
                 title = conversation.title
-                user_count = await conv_repo.count_messages(conversation_id, role="user")
-                if user_count == 1:
-                    title = await self._make_title(client, model_name, content)
+                if title_task is not None:
+                    title = await title_task
                     conversation.title = title
                 await session.commit()
 
                 yield sse({"type": "done", "message_id": assistant_msg.id, "conversation_title": title})
         except AppError as exc:
+            if title_task is not None and not title_task.done():
+                title_task.cancel()
             yield sse({"type": "error", "code": exc.code, "message": exc.message})
         except Exception as exc:
+            if title_task is not None and not title_task.done():
+                title_task.cancel()
             log.exception("chat_stream_failed")
             yield sse({"type": "error", "code": constants.INTERNAL_ERROR,
                        "message": f"chat failed: {str(exc)[:200]}"})
@@ -157,15 +166,14 @@ class ChatUsecase:
                 source_ids: list[str] = []
                 for hit in hits:
                     payload = hit.payload or {}
-                    text = str(payload.get("text") or "")[:1500]
+                    text = str(payload.get("text") or "")[: constants.CONTEXT_SNIPPET_MAX_CHARS]
                     title = str(payload.get("title") or "未知来源")
                     if text:
                         blocks.append(f"[文档片段·{title}]\n{text}")
                     sid = payload.get("source_id")
                     if sid and sid not in source_ids:
                         source_ids.append(str(sid))
-                for sid in source_ids:
-                    pages.extend(await wiki_repo.list_by_source_id(sid))
+                pages.extend(await wiki_repo.list_refs_by_source_ids(source_ids))
             except Exception as exc:
                 logger.warning("vector_retrieval_failed_fallback_ilike", error=str(exc)[:200])
 
@@ -173,18 +181,20 @@ class ChatUsecase:
         if not blocks:
             found = await wiki_repo.search_ilike(extract_keywords(query), limit=top_k)
             pages.extend(found)
-            blocks.extend(f"[Wiki·{p.title}]\n{p.content[:1500]}" for p in found)
+            blocks.extend(
+                f"[Wiki·{p.title}]\n{p.content[: constants.CONTEXT_SNIPPET_MAX_CHARS]}" for p in found
+            )
 
         # 3) 始终附总览页
         overview = await wiki_repo.get_by_slug(constants.OVERVIEW_SLUG)
         if overview is not None:
-            blocks.append(f"[Wiki 总览]\n{overview.content[:2000]}")
+            blocks.append(f"[Wiki 总览]\n{overview.content[: constants.OVERVIEW_MAX_CHARS]}")
 
         # 引用去重（排除 index / lint-report）
         citations: list[dict] = []
         seen: set[str] = set()
         for page in pages:
-            if page.slug in {constants.OVERVIEW_SLUG, constants.LINT_REPORT_SLUG} or page.slug in seen:
+            if page.slug in constants.SYSTEM_WIKI_SLUGS or page.slug in seen:
                 continue
             seen.add(page.slug)
             citations.append({"slug": page.slug, "title": page.title})
@@ -197,10 +207,11 @@ class ChatUsecase:
         try:
             raw = await client.chat(
                 [{"role": "user",
-                  "content": f"为下面这条用户消息生成一个不超过 20 个字的简短会话标题，只输出标题本身：\n\n{content[:500]}"}],
+                  "content": "为下面这条用户消息生成一个不超过 20 个字的简短会话标题，只输出标题本身：\n\n"
+                             f"{content[: constants.TITLE_SOURCE_MAX_CHARS]}"}],
                 model,
             )
             title = raw.strip().strip('"').strip("「」『』").splitlines()[0].strip()
-            return title[:50] or content[:30]
+            return title[: constants.TITLE_MAX_CHARS] or content[: constants.TITLE_FALLBACK_MAX_CHARS]
         except Exception:
-            return content[:30]
+            return content[: constants.TITLE_FALLBACK_MAX_CHARS]

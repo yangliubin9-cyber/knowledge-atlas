@@ -17,30 +17,24 @@ filter   : {字段: 值} 翻译为 knn.filter 下的 term 查询（payload.<字�
 
 from __future__ import annotations
 
-import asyncio
-import importlib
-import re
-from typing import Any, Callable, TypeVar
+from functools import partial
+from typing import Any
 
-from .base import SearchHit, VectorDBAdapter, VectorPoint
+from app.services._sdk import SyncSDKMixin, require
 
-_T = TypeVar("_T")
+from .base import (
+    PAYLOAD_DYNAMIC_TEMPLATES,
+    SearchHit,
+    VectorDBAdapter,
+    VectorPoint,
+    index_name,
+    normalize_metric,
+)
 
-_INDEX_SANITIZE_RE = re.compile(r"[^a-z0-9_\-]")
-
-
-def _require(module: str, pip_package: str) -> Any:
-    """懒加载 SDK；未安装时给出清晰的缺包错误。"""
-    try:
-        return importlib.import_module(module)
-    except ImportError as exc:
-        raise RuntimeError(
-            f"缺少 Python 包 '{module}'（Elasticsearch provider 需要）。"
-            f'请安装：pip install "{pip_package}"'
-        ) from exc
+_require = partial(require, provider="Elasticsearch")
 
 
-class Adapter(VectorDBAdapter):
+class Adapter(SyncSDKMixin, VectorDBAdapter):
     """Elasticsearch 8.x 适配器：dense_vector + knn 检索。"""
 
     _PROVIDER: str = "Elasticsearch"
@@ -52,25 +46,18 @@ class Adapter(VectorDBAdapter):
     # ------------------------------------------------------------- 内部工具
     @staticmethod
     def _index_name(name: str) -> str:
-        return _INDEX_SANITIZE_RE.sub("_", name.lower())
+        return index_name(name)
 
     @staticmethod
     def _similarity(metric: str) -> str:
-        metric_map = {
-            "cosine": "cosine",
-            "l2": "l2_norm",
-            "euclid": "l2_norm",
-            "euclidean": "l2_norm",
-            "ip": "dot_product",
-            "dot": "dot_product",
-        }
-        return metric_map.get(metric.lower(), "cosine")
+        return {"cosine": "cosine", "l2": "l2_norm", "ip": "dot_product"}[normalize_metric(metric)]
 
     def _get_client(self) -> Any:
         if self._client is None:
             elasticsearch = _require("elasticsearch", "elasticsearch>=8,<9")
             s = self._settings
-            url = f"http://{s.VECTOR_DB_HOST}:{s.VECTOR_DB_PORT}"
+            scheme = "https" if getattr(s, "VECTOR_DB_USE_TLS", False) else "http"
+            url = f"{scheme}://{s.VECTOR_DB_HOST}:{s.VECTOR_DB_PORT}"
             api_key = str(getattr(s, "VECTOR_DB_API_KEY", "") or "")
             self._client = elasticsearch.Elasticsearch(
                 url,
@@ -78,14 +65,6 @@ class Adapter(VectorDBAdapter):
                 request_timeout=30,
             )
         return self._client
-
-    async def _run(self, fn: Callable[[], _T], op: str) -> _T:
-        try:
-            return await asyncio.to_thread(fn)
-        except RuntimeError:
-            raise
-        except Exception as exc:
-            raise RuntimeError(f"{self._PROVIDER} {op} 失败：{exc}") from exc
 
     # ------------------------------------------------------------- 接口实现
     async def ensure_collection(self, name: str, dim: int, metric: str) -> None:
@@ -95,15 +74,7 @@ class Adapter(VectorDBAdapter):
             if client.indices.exists(index=index):
                 return
             mappings = {
-                "dynamic_templates": [
-                    {
-                        "payload_strings_as_keyword": {
-                            "path_match": "payload.*",
-                            "match_mapping_type": "string",
-                            "mapping": {"type": "keyword"},
-                        }
-                    }
-                ],
+                "dynamic_templates": PAYLOAD_DYNAMIC_TEMPLATES,
                 "properties": {
                     "embedding": {
                         "type": "dense_vector",

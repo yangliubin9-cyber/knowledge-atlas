@@ -17,30 +17,24 @@ filter   : {字段: 值} 翻译为 bool.filter 下的 term 查询（payload.<字
 
 from __future__ import annotations
 
-import asyncio
-import importlib
-import re
-from typing import Any, Callable, TypeVar
+from functools import partial
+from typing import Any
 
-from .base import SearchHit, VectorDBAdapter, VectorPoint
+from app.services._sdk import SyncSDKMixin, require
 
-_T = TypeVar("_T")
+from .base import (
+    PAYLOAD_DYNAMIC_TEMPLATES,
+    SearchHit,
+    VectorDBAdapter,
+    VectorPoint,
+    index_name,
+    normalize_metric,
+)
 
-_INDEX_SANITIZE_RE = re.compile(r"[^a-z0-9_\-]")
-
-
-def _require(module: str, pip_package: str) -> Any:
-    """懒加载 SDK；未安装时给出清晰的缺包错误。"""
-    try:
-        return importlib.import_module(module)
-    except ImportError as exc:
-        raise RuntimeError(
-            f"缺少 Python 包 '{module}'（OpenSearch 协议 provider 需要）。"
-            f"请安装：pip install {pip_package}"
-        ) from exc
+_require = partial(require, provider="OpenSearch 协议")
 
 
-class Adapter(VectorDBAdapter):
+class Adapter(SyncSDKMixin, VectorDBAdapter):
     """OpenSearch 适配器：knn_vector 索引 + bool/term 过滤。"""
 
     _PROVIDER: str = "OpenSearch"
@@ -55,19 +49,11 @@ class Adapter(VectorDBAdapter):
     # ------------------------------------------------------------- 内部工具
     @staticmethod
     def _index_name(name: str) -> str:
-        return _INDEX_SANITIZE_RE.sub("_", name.lower())
+        return index_name(name)
 
     @staticmethod
     def _space_type(metric: str) -> str:
-        metric_map = {
-            "cosine": "cosinesimil",
-            "l2": "l2",
-            "euclid": "l2",
-            "euclidean": "l2",
-            "ip": "innerproduct",
-            "dot": "innerproduct",
-        }
-        return metric_map.get(metric.lower(), "cosinesimil")
+        return {"cosine": "cosinesimil", "l2": "l2", "ip": "innerproduct"}[normalize_metric(metric)]
 
     def _get_client(self) -> Any:
         if self._client is None:
@@ -79,19 +65,11 @@ class Adapter(VectorDBAdapter):
             self._client = opensearchpy.OpenSearch(
                 hosts=[{"host": str(s.VECTOR_DB_HOST), "port": int(s.VECTOR_DB_PORT)}],
                 http_auth=http_auth,
-                use_ssl=self._USE_SSL,
+                use_ssl=bool(getattr(s, "VECTOR_DB_USE_TLS", self._USE_SSL)),
                 verify_certs=False,
                 timeout=30,
             )
         return self._client
-
-    async def _run(self, fn: Callable[[], _T], op: str) -> _T:
-        try:
-            return await asyncio.to_thread(fn)
-        except RuntimeError:
-            raise
-        except Exception as exc:
-            raise RuntimeError(f"{self._PROVIDER} {op} 失败：{exc}") from exc
 
     # ------------------------------------------------------------- 接口实现
     async def ensure_collection(self, name: str, dim: int, metric: str) -> None:
@@ -103,15 +81,7 @@ class Adapter(VectorDBAdapter):
             body = {
                 "settings": {"index": {"knn": True}},
                 "mappings": {
-                    "dynamic_templates": [
-                        {
-                            "payload_strings_as_keyword": {
-                                "path_match": "payload.*",
-                                "match_mapping_type": "string",
-                                "mapping": {"type": "keyword"},
-                            }
-                        }
-                    ],
+                    "dynamic_templates": PAYLOAD_DYNAMIC_TEMPLATES,
                     "properties": {
                         "embedding": {
                             "type": "knn_vector",

@@ -22,26 +22,19 @@ score    : cosine → 1 - distance；l2 / ip → 取负距离（统一越大越�
 
 from __future__ import annotations
 
-import importlib
 import json
 import re
+from functools import partial
 from typing import Any
 from urllib.parse import quote_plus
 
-from .base import SearchHit, VectorDBAdapter, VectorPoint
+from app.services._sdk import require
+
+from .base import SearchHit, VectorDBAdapter, VectorPoint, normalize_metric
 
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
-
-def _require(module: str, pip_package: str) -> Any:
-    """懒加载 SDK；未安装时给出清晰的缺包错误。"""
-    try:
-        return importlib.import_module(module)
-    except ImportError as exc:
-        raise RuntimeError(
-            f"缺少 Python 包 '{module}'（PostgreSQL 向量协议 provider 需要）。"
-            f"请安装：pip install {pip_package}"
-        ) from exc
+_require = partial(require, provider="PostgreSQL 向量协议")
 
 
 def _ident(name: str) -> str:
@@ -88,14 +81,10 @@ class Adapter(VectorDBAdapter):
         return self._engine
 
     def _operator(self) -> str:
-        metric = str(
-            getattr(self._settings, "VECTOR_DISTANCE_METRIC", "cosine") or "cosine"
-        ).lower()
-        if metric in {"l2", "euclid", "euclidean"}:
-            return "<->"
-        if metric in {"ip", "dot", "inner_product"}:
-            return "<#>"
-        return "<=>"
+        metric = normalize_metric(
+            str(getattr(self._settings, "VECTOR_DISTANCE_METRIC", "cosine") or "cosine")
+        )
+        return {"cosine": "<=>", "l2": "<->", "ip": "<#>"}[metric]
 
     @staticmethod
     def _score(distance: float, operator: str) -> float:

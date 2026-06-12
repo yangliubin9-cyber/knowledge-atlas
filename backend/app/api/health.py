@@ -4,7 +4,6 @@ from __future__ import annotations
 import asyncio
 
 from fastapi import APIRouter, Request, Response
-from sqlalchemy import text
 
 from app.constants import READY_CHECK_TIMEOUT_SECONDS
 from app.core.observability import render_metrics
@@ -35,9 +34,10 @@ async def _check(coro) -> str:
         return f"down: {type(exc).__name__}"
 
 
-async def _check_db(engine) -> None:
-    async with engine.connect() as conn:
-        await conn.execute(text("SELECT 1"))
+async def _check_db(state) -> None:
+    """DB 探活走 database adapter 钩子（方言 SQL 差异由适配器处理）。"""
+    async with state.engine.connect() as conn:
+        await state.db_adapter.health_check(conn)
 
 
 @router.get("/healthz/ready", include_in_schema=False)
@@ -45,7 +45,7 @@ async def ready(request: Request, response: Response) -> dict:
     """依赖就绪：DB / Redis / VectorDB。"""
     state = request.app.state
     results = await asyncio.gather(
-        _check(_check_db(state.engine)),
+        _check(_check_db(state)),
         _check(state.cache.health_check()),
         _check(state.vector_db.health_check()),
     )

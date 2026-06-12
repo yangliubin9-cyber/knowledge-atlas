@@ -10,8 +10,7 @@ describe('queryKeys 工厂', () => {
     expect(queryKeys.sources.list()).toEqual(['sources', 'list']);
   });
 
-  it('detail / messages key 携带 id 且互不相同', () => {
-    expect(queryKeys.providers.detail('p1')).toEqual(['providers', 'detail', 'p1']);
+  it('messages key 携带 id 且互不相同', () => {
     expect(queryKeys.conversations.messages('c1')).toEqual(['conversations', 'messages', 'c1']);
     expect(queryKeys.conversations.messages('c1')).not.toEqual(
       queryKeys.conversations.messages('c2'),

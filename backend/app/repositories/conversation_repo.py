@@ -31,10 +31,15 @@ class ConversationRepository:
         await self._session.flush()
 
     # ---- messages ----
-    async def list_messages(self, conversation_id: str) -> list[Message]:
-        result = await self._session.execute(
-            select(Message).where(Message.conversation_id == conversation_id).order_by(Message.created_at)
-        )
+    async def list_messages(self, conversation_id: str, limit: int | None = None) -> list[Message]:
+        """按时间升序返回消息；limit 给定时只取最近 limit 条（DESC LIMIT 后反转保序）。"""
+        stmt = select(Message).where(Message.conversation_id == conversation_id)
+        if limit is not None:
+            result = await self._session.execute(
+                stmt.order_by(Message.created_at.desc()).limit(limit)
+            )
+            return list(reversed(result.scalars().all()))
+        result = await self._session.execute(stmt.order_by(Message.created_at))
         return list(result.scalars().all())
 
     async def add_message(
@@ -57,9 +62,3 @@ class ConversationRepository:
         self._session.add(message)
         await self._session.flush()
         return message
-
-    async def count_messages(self, conversation_id: str, role: str | None = None) -> int:
-        stmt = select(func.count(Message.id)).where(Message.conversation_id == conversation_id)
-        if role:
-            stmt = stmt.where(Message.role == role)
-        return (await self._session.execute(stmt)).scalar_one()

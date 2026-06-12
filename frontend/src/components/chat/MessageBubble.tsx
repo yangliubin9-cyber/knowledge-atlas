@@ -1,8 +1,15 @@
+import { memo } from 'react';
+
 import type { Citation } from '@/api/types';
 import { Markdown } from '@/components/Markdown';
 import { Badge } from '@/components/ui/badge';
 
-export function UserBubble({ content }: { content: string }): JSX.Element {
+/** memo：SSE 流式期间每个 delta 只重渲染流式中的气泡，历史消息不重渲染 */
+export const UserBubble = memo(function UserBubble({
+  content,
+}: {
+  content: string;
+}): JSX.Element {
   return (
     <div className="flex justify-end">
       <div className="max-w-[75%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-accent px-4 py-2.5 text-sm leading-relaxed text-foreground">
@@ -10,7 +17,7 @@ export function UserBubble({ content }: { content: string }): JSX.Element {
       </div>
     </div>
   );
-}
+});
 
 function CitationList({ citations }: { citations: Citation[] }): JSX.Element {
   return (
@@ -32,7 +39,7 @@ interface AssistantBubbleProps {
   streaming?: boolean;
 }
 
-export function AssistantBubble({
+export const AssistantBubble = memo(function AssistantBubble({
   content,
   citations,
   streaming = false,
@@ -55,4 +62,4 @@ export function AssistantBubble({
       </div>
     </div>
   );
-}
+});

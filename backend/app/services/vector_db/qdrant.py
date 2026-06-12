@@ -4,22 +4,26 @@ from __future__ import annotations
 from qdrant_client import AsyncQdrantClient
 from qdrant_client import models as qmodels
 
-from app.services.vector_db.base import SearchHit, VectorDBAdapter, VectorPoint
+from app.services.vector_db.base import SearchHit, VectorDBAdapter, VectorPoint, normalize_metric
 
+QDRANT_TIMEOUT_SECONDS = 10
+
+# canonical（normalize_metric 输出）-> Qdrant SDK 距离
 _METRIC_MAP = {
     "cosine": qmodels.Distance.COSINE,
-    "dot": qmodels.Distance.DOT,
-    "euclid": qmodels.Distance.EUCLID,
+    "l2": qmodels.Distance.EUCLID,
+    "ip": qmodels.Distance.DOT,
 }
 
 
 class QdrantVectorDBAdapter(VectorDBAdapter):
     def __init__(self, settings):
         self._settings = settings
+        scheme = "https" if getattr(settings, "VECTOR_DB_USE_TLS", False) else "http"
         self._client = AsyncQdrantClient(
-            url=f"http://{settings.VECTOR_DB_HOST}:{settings.VECTOR_DB_PORT}",
+            url=f"{scheme}://{settings.VECTOR_DB_HOST}:{settings.VECTOR_DB_PORT}",
             api_key=settings.VECTOR_DB_API_KEY or None,
-            timeout=10,
+            timeout=QDRANT_TIMEOUT_SECONDS,
         )
 
     @staticmethod
@@ -36,9 +40,7 @@ class QdrantVectorDBAdapter(VectorDBAdapter):
     async def ensure_collection(self, name: str, dim: int, metric: str) -> None:
         if await self._client.collection_exists(collection_name=name):
             return
-        distance = _METRIC_MAP.get(metric.strip().lower())
-        if distance is None:
-            raise ValueError(f"unsupported vector distance metric: {metric!r}")
+        distance = _METRIC_MAP[normalize_metric(metric)]
         await self._client.create_collection(
             collection_name=name,
             vectors_config=qmodels.VectorParams(size=dim, distance=distance),

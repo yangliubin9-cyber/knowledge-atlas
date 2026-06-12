@@ -13,7 +13,7 @@ import {
   useTestProvider,
   useUpdateProvider,
 } from '@/hooks/useProviders';
-import { cn } from '@/lib/utils';
+import { cn, getErrorMessage } from '@/lib/utils';
 
 const MAX_MODEL_BADGES = 6;
 
@@ -47,7 +47,7 @@ export function ProviderCard({ provider, onEdit }: ProviderCardProps): JSX.Eleme
           <p className="mt-1 truncate font-mono text-xs text-muted-foreground" title={provider.base_url}>
             {provider.base_url}
           </p>
-          <p className="mt-0.5 font-mono text-xs text-muted-foreground">{provider.api_key_masked}</p>
+          <p className="mt-0.5 font-mono text-xs text-muted-foreground">{provider.api_key}</p>
         </div>
         <Switch
           checked={provider.enabled}
@@ -99,7 +99,7 @@ export function ProviderCard({ provider, onEdit }: ProviderCardProps): JSX.Eleme
                 setTestResult({
                   ok: false,
                   latency_ms: null,
-                  error: err instanceof Error ? err.message : '请求失败',
+                  error: getErrorMessage(err, '请求失败'),
                 }),
             });
           }}

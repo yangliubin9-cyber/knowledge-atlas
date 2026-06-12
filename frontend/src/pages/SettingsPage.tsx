@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Loader2, Monitor, Moon, Sun, type LucideIcon } from 'lucide-react';
 
-import type { AppSettings } from '@/api/types';
+import { TOP_K_MAX, TOP_K_MIN, type AppSettings } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -17,7 +17,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useProviders } from '@/hooks/useProviders';
 import { useAppSettings, useUpdateSettings } from '@/hooks/useSettings';
 import { APP_VERSION, DISPLAY_NAME, PRODUCT_NAME } from '@/lib/config';
-import { cn } from '@/lib/utils';
+import { cn, getErrorMessage } from '@/lib/utils';
 import { useThemeStore, type ThemeMode } from '@/stores/themeStore';
 
 const THEME_OPTIONS: { mode: ThemeMode; label: string; icon: LucideIcon }[] = [
@@ -26,43 +26,164 @@ const THEME_OPTIONS: { mode: ThemeMode; label: string; icon: LucideIcon }[] = [
   { mode: 'system', label: '跟随系统', icon: Monitor },
 ];
 
-function clampTopK(value: number): number {
-  if (!Number.isFinite(value)) {
-    return 5;
-  }
-  return Math.min(50, Math.max(1, Math.round(value)));
-}
-
-export function SettingsPage(): JSX.Element {
-  const { mode, setMode } = useThemeStore();
+/**
+ * 模型与检索表单：本地只存用户改动（draft），渲染期与服务端数据合并派生；
+ * top_k 越界等校验交给后端 422，错误经 getErrorMessage 统一展示。
+ */
+function ModelSettingsForm(): JSX.Element {
   const settingsQuery = useAppSettings();
   const updateSettings = useUpdateSettings();
   const providersQuery = useProviders();
-  const [form, setForm] = useState<AppSettings | null>(null);
+  const [draft, setDraft] = useState<Partial<AppSettings>>({});
   const [saved, setSaved] = useState(false);
 
-  useEffect(() => {
-    if (settingsQuery.data !== undefined && form === null) {
-      setForm(settingsQuery.data);
-    }
-  }, [settingsQuery.data, form]);
+  if (settingsQuery.isError) {
+    return (
+      <div className="flex items-center justify-between rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3">
+        <p className="text-sm text-destructive">设置加载失败</p>
+        <Button variant="outline" size="sm" onClick={() => void settingsQuery.refetch()}>
+          重试
+        </Button>
+      </div>
+    );
+  }
+  if (settingsQuery.data === undefined) {
+    return (
+      <div className="space-y-3">
+        <Skeleton className="h-9 w-full" />
+        <Skeleton className="h-9 w-full" />
+        <Skeleton className="h-9 w-full" />
+      </div>
+    );
+  }
 
+  const form = { ...settingsQuery.data, ...draft };
   const providers = providersQuery.data?.items ?? [];
-  const chatProvider = providers.find((p) => p.id === form?.chat_provider_id);
-  const embeddingProvider = providers.find((p) => p.id === form?.embedding_provider_id);
+  const chatProvider = providers.find((p) => p.id === form.default_provider_id);
+  const embeddingProvider = providers.find((p) => p.id === form.embedding_provider_id);
 
   const handleSave = (): void => {
-    if (form === null) {
-      return;
-    }
     setSaved(false);
-    updateSettings.mutate(form, {
-      onSuccess: (data) => {
-        setForm(data);
+    updateSettings.mutate(draft, {
+      onSuccess: () => {
+        setDraft({});
         setSaved(true);
       },
     });
   };
+
+  return (
+    <>
+      <div className="grid gap-1.5">
+        <Label>默认对话供应商</Label>
+        <Select
+          value={form.default_provider_id ?? ''}
+          onValueChange={(v) =>
+            setDraft((d) => ({ ...d, default_provider_id: v, default_model: null }))
+          }
+        >
+          <SelectTrigger>
+            <SelectValue placeholder="未设置" />
+          </SelectTrigger>
+          <SelectContent>
+            {providers.map((p) => (
+              <SelectItem key={p.id} value={p.id}>
+                {p.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="grid gap-1.5">
+        <Label>默认对话模型</Label>
+        <Select
+          value={form.default_model ?? ''}
+          onValueChange={(v) => setDraft((d) => ({ ...d, default_model: v }))}
+          disabled={chatProvider === undefined || chatProvider.models.length === 0}
+        >
+          <SelectTrigger>
+            <SelectValue placeholder={chatProvider === undefined ? '先选择供应商' : '选择模型'} />
+          </SelectTrigger>
+          <SelectContent>
+            {(chatProvider?.models ?? []).map((m) => (
+              <SelectItem key={m} value={m}>
+                {m}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="grid gap-1.5">
+        <Label>Embedding 供应商</Label>
+        <Select
+          value={form.embedding_provider_id ?? ''}
+          onValueChange={(v) =>
+            setDraft((d) => ({ ...d, embedding_provider_id: v, embedding_model: null }))
+          }
+        >
+          <SelectTrigger>
+            <SelectValue placeholder="未设置" />
+          </SelectTrigger>
+          <SelectContent>
+            {providers.map((p) => (
+              <SelectItem key={p.id} value={p.id}>
+                {p.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="grid gap-1.5">
+        <Label htmlFor="s-embed-model">Embedding 模型</Label>
+        <Input
+          id="s-embed-model"
+          value={form.embedding_model ?? ''}
+          placeholder={embeddingProvider?.embedding_model ?? 'text-embedding-3-small'}
+          onChange={(e) =>
+            setDraft((d) => ({
+              ...d,
+              embedding_model: e.target.value !== '' ? e.target.value : null,
+            }))
+          }
+        />
+      </div>
+      <div className="grid gap-1.5">
+        <Label htmlFor="s-topk">检索 top_k</Label>
+        <Input
+          id="s-topk"
+          type="number"
+          min={TOP_K_MIN}
+          max={TOP_K_MAX}
+          value={form.retrieval_top_k ?? ''}
+          onChange={(e) =>
+            setDraft((d) => ({
+              ...d,
+              retrieval_top_k: e.target.value !== '' ? Number(e.target.value) : null,
+            }))
+          }
+        />
+        <p className="text-xs text-muted-foreground">
+          问答时检索的知识片段数量（{TOP_K_MIN}-{TOP_K_MAX}）。
+        </p>
+      </div>
+      <div className="flex items-center gap-3 pt-1">
+        <Button onClick={handleSave} disabled={updateSettings.isPending}>
+          {updateSettings.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+          保存
+        </Button>
+        {saved && !updateSettings.isPending && <span className="text-sm text-success">已保存</span>}
+        {updateSettings.isError && (
+          <span className="text-sm text-destructive">
+            保存失败：{getErrorMessage(updateSettings.error, '未知错误')}
+          </span>
+        )}
+      </div>
+    </>
+  );
+}
+
+export function SettingsPage(): JSX.Element {
+  const { mode, setMode } = useThemeStore();
 
   return (
     <div className="h-full overflow-y-auto">
@@ -107,135 +228,7 @@ export function SettingsPage(): JSX.Element {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            {(settingsQuery.isLoading || form === null) && !settingsQuery.isError ? (
-              <div className="space-y-3">
-                <Skeleton className="h-9 w-full" />
-                <Skeleton className="h-9 w-full" />
-                <Skeleton className="h-9 w-full" />
-              </div>
-            ) : settingsQuery.isError ? (
-              <div className="flex items-center justify-between rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3">
-                <p className="text-sm text-destructive">设置加载失败</p>
-                <Button variant="outline" size="sm" onClick={() => void settingsQuery.refetch()}>
-                  重试
-                </Button>
-              </div>
-            ) : (
-              form !== null && (
-                <>
-                  <div className="grid gap-1.5">
-                    <Label>默认对话供应商</Label>
-                    <Select
-                      value={form.chat_provider_id ?? ''}
-                      onValueChange={(v) =>
-                        setForm({ ...form, chat_provider_id: v, chat_model: null })
-                      }
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="未设置" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {providers.map((p) => (
-                          <SelectItem key={p.id} value={p.id}>
-                            {p.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="grid gap-1.5">
-                    <Label>默认对话模型</Label>
-                    <Select
-                      value={form.chat_model ?? ''}
-                      onValueChange={(v) => setForm({ ...form, chat_model: v })}
-                      disabled={chatProvider === undefined || chatProvider.models.length === 0}
-                    >
-                      <SelectTrigger>
-                        <SelectValue
-                          placeholder={chatProvider === undefined ? '先选择供应商' : '选择模型'}
-                        />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {(chatProvider?.models ?? []).map((m) => (
-                          <SelectItem key={m} value={m}>
-                            {m}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="grid gap-1.5">
-                    <Label>Embedding 供应商</Label>
-                    <Select
-                      value={form.embedding_provider_id ?? ''}
-                      onValueChange={(v) =>
-                        setForm({ ...form, embedding_provider_id: v, embedding_model: null })
-                      }
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="未设置" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {providers.map((p) => (
-                          <SelectItem key={p.id} value={p.id}>
-                            {p.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="grid gap-1.5">
-                    <Label htmlFor="s-embed-model">Embedding 模型</Label>
-                    <Input
-                      id="s-embed-model"
-                      value={form.embedding_model ?? ''}
-                      placeholder={
-                        embeddingProvider?.embedding_model ?? 'text-embedding-3-small'
-                      }
-                      onChange={(e) =>
-                        setForm({
-                          ...form,
-                          embedding_model: e.target.value !== '' ? e.target.value : null,
-                        })
-                      }
-                    />
-                  </div>
-                  <div className="grid gap-1.5">
-                    <Label htmlFor="s-topk">检索 top_k</Label>
-                    <Input
-                      id="s-topk"
-                      type="number"
-                      min={1}
-                      max={50}
-                      value={form.retrieval_top_k}
-                      onChange={(e) =>
-                        setForm({ ...form, retrieval_top_k: clampTopK(Number(e.target.value)) })
-                      }
-                    />
-                    <p className="text-xs text-muted-foreground">
-                      问答时检索的知识片段数量（1-50）。
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-3 pt-1">
-                    <Button onClick={handleSave} disabled={updateSettings.isPending}>
-                      {updateSettings.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
-                      保存
-                    </Button>
-                    {saved && !updateSettings.isPending && (
-                      <span className="text-sm text-success">已保存</span>
-                    )}
-                    {updateSettings.isError && (
-                      <span className="text-sm text-destructive">
-                        保存失败：
-                        {updateSettings.error instanceof Error
-                          ? updateSettings.error.message
-                          : '未知错误'}
-                      </span>
-                    )}
-                  </div>
-                </>
-              )
-            )}
+            <ModelSettingsForm />
           </CardContent>
         </Card>
 

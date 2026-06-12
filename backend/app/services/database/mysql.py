@@ -11,25 +11,18 @@ SDK      : asyncmy（异步驱动，pip install asyncmy）；pymysql（同步驱
 
 from __future__ import annotations
 
-import importlib
 import ssl
+from functools import partial
 from typing import Any
 from urllib.parse import quote_plus
+
+from app.services._sdk import require
 
 from .base import DatabaseAdapter
 
 _UTC_ALIASES = {"+00:00", "+0:00", "utc", "gmt"}
 
-
-def _require(module: str, pip_package: str) -> Any:
-    """懒加载 SDK；未安装时给出清晰的缺包错误。"""
-    try:
-        return importlib.import_module(module)
-    except ImportError as exc:
-        raise RuntimeError(
-            f"缺少 Python 包 '{module}'（database provider 需要）。"
-            f"请安装：pip install {pip_package}"
-        ) from exc
+_require = partial(require, provider="MySQL 协议 database")
 
 
 class Adapter(DatabaseAdapter):

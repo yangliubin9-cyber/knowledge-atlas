@@ -10,9 +10,15 @@ WORKDIR /build
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
+# 依赖层：只 COPY pyproject.toml，用占位空包安装依赖，源码改动不破坏本层缓存
 COPY pyproject.toml ./
+RUN mkdir app && touch app/__init__.py \
+    && pip install --no-cache-dir ".[providers]" \
+    && rm -rf app
+
+# 源码层：再 COPY app，仅重装项目自身（依赖已就位，--no-deps）
 COPY app ./app
-RUN pip install --no-cache-dir ".[providers]"
+RUN pip install --no-cache-dir --no-deps .
 
 
 FROM python:3.12-slim

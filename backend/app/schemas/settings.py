@@ -14,6 +14,9 @@ class AppSettingsOut(BaseModel):
     embedding_model: str | None
     retrieval_top_k: int | None
     updated_at: UTCDateTime
+    # 只读字段（取自 env Settings，由 usecase 填充，不可 PATCH）
+    upload_allowed_extensions: list[str] = Field(default_factory=list)
+    upload_max_size_mb: int = 0
 
 
 class AppSettingsPatch(BaseModel):

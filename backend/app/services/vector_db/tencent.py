@@ -19,26 +19,16 @@ filter   : {字段: 值} 翻译为 tcvectordb Filter 表达式 `k="v" and ...`
 
 from __future__ import annotations
 
-import asyncio
-import importlib
-from typing import Any, Callable, TypeVar
+from functools import partial
+from typing import Any
 
-from .base import SearchHit, VectorDBAdapter, VectorPoint
+from app.services._sdk import SyncSDKMixin, require
 
-_T = TypeVar("_T")
+from .base import SearchHit, VectorDBAdapter, VectorPoint, normalize_metric
 
 _RESERVED_DOC_FIELDS = {"id", "vector", "score"}
 
-
-def _require(module: str, pip_package: str) -> Any:
-    """懒加载 SDK；未安装时给出清晰的缺包错误。"""
-    try:
-        return importlib.import_module(module)
-    except ImportError as exc:
-        raise RuntimeError(
-            f"缺少 Python 包 '{module}'（腾讯云 VectorDB provider 需要）。"
-            f"请安装：pip install {pip_package}"
-        ) from exc
+_require = partial(require, provider="腾讯云 VectorDB")
 
 
 def _filter_expr(filter: dict | None) -> str:
@@ -57,7 +47,7 @@ def _filter_expr(filter: dict | None) -> str:
     return " and ".join(parts)
 
 
-class Adapter(VectorDBAdapter):
+class Adapter(SyncSDKMixin, VectorDBAdapter):
     """腾讯云 VectorDB 适配器：tcvectordb VectorDBClient，懒初始化并缓存。"""
 
     _PROVIDER: str = "腾讯云 VectorDB"
@@ -71,8 +61,9 @@ class Adapter(VectorDBAdapter):
         if self._client is None:
             tcvectordb = _require("tcvectordb", "tcvectordb")
             s = self._settings
+            scheme = "https" if getattr(s, "VECTOR_DB_USE_TLS", False) else "http"
             self._client = tcvectordb.VectorDBClient(
-                url=f"http://{s.VECTOR_DB_HOST}:{s.VECTOR_DB_PORT}",
+                url=f"{scheme}://{s.VECTOR_DB_HOST}:{s.VECTOR_DB_PORT}",
                 username=str(getattr(s, "VECTOR_DB_USER", "root")),
                 key=str(getattr(s, "VECTOR_DB_API_KEY", "") or ""),
                 timeout=30,
@@ -95,14 +86,6 @@ class Adapter(VectorDBAdapter):
         except Exception:
             return client.create_database(db_name)
 
-    async def _run(self, fn: Callable[[], _T], op: str) -> _T:
-        try:
-            return await asyncio.to_thread(fn)
-        except RuntimeError:
-            raise
-        except Exception as exc:
-            raise RuntimeError(f"{self._PROVIDER} {op} 失败：{exc}") from exc
-
     # ------------------------------------------------------------- 接口实现
     async def ensure_collection(self, name: str, dim: int, metric: str) -> None:
         def _do() -> None:
@@ -118,12 +101,9 @@ class Adapter(VectorDBAdapter):
             metric_map = {
                 "cosine": enum_mod.MetricType.COSINE,
                 "l2": enum_mod.MetricType.L2,
-                "euclid": enum_mod.MetricType.L2,
-                "euclidean": enum_mod.MetricType.L2,
                 "ip": enum_mod.MetricType.IP,
-                "dot": enum_mod.MetricType.IP,
             }
-            metric_type = metric_map.get(metric.lower(), enum_mod.MetricType.COSINE)
+            metric_type = metric_map[normalize_metric(metric)]
             index = index_mod.Index(
                 index_mod.FilterIndex(
                     name="id",

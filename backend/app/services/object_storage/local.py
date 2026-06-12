@@ -1,8 +1,8 @@
 """local 对象存储适配器（双模）：
 
-- filesystem 模式：直接读写 OBJECT_STORAGE_LOCAL_PATH 下的文件。
-- minio 模式：boto3 以 S3 兼容协议连 OBJECT_STORAGE_ENDPOINT（boto3 为同步 SDK，
-  全部调用包在 asyncio.to_thread 中执行）。
+- filesystem 模式：直接读写 OBJECT_STORAGE_LOCAL_PATH 下的文件（本文件实现）。
+- minio 模式：S3 兼容协议，内部委托 s3.Adapter（构造时注入 endpoint / path-style /
+  region 兜底），本文件只保留 bucket 自动创建逻辑。
 """
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from app.services.object_storage.base import ObjectInfo, ObjectStorageAdapter
+from app.services.object_storage.s3 import Adapter as S3Adapter
 
 
 class LocalObjectStorageAdapter(ObjectStorageAdapter):
@@ -20,19 +21,14 @@ class LocalObjectStorageAdapter(ObjectStorageAdapter):
         if self._mode == "filesystem":
             self._root = Path(settings.OBJECT_STORAGE_LOCAL_PATH).resolve()
             self._root.mkdir(parents=True, exist_ok=True)
-            self._s3 = None
-        else:  # minio
-            import boto3
-            from botocore.config import Config
-
+            self._delegate = None
+        else:  # minio：S3 兼容协议，委托 s3.Adapter
             self._root = None
-            self._s3 = boto3.client(
-                "s3",
-                endpoint_url=settings.OBJECT_STORAGE_ENDPOINT or None,
-                aws_access_key_id=settings.OBJECT_STORAGE_ACCESS_KEY or None,
-                aws_secret_access_key=settings.OBJECT_STORAGE_SECRET_KEY or None,
-                region_name=settings.OBJECT_STORAGE_REGION or "us-east-1",
-                config=Config(s3={"addressing_style": "path"}, connect_timeout=5, read_timeout=30),
+            self._delegate = S3Adapter(
+                settings,
+                endpoint=settings.OBJECT_STORAGE_ENDPOINT or None,
+                region=settings.OBJECT_STORAGE_REGION or "us-east-1",
+                path_style=True,
             )
             self._bucket = settings.OBJECT_STORAGE_BUCKET
 
@@ -46,15 +42,17 @@ class LocalObjectStorageAdapter(ObjectStorageAdapter):
             raise ValueError(f"object key escapes storage root: {key!r}")
         return path
 
+    # ---- minio helpers ----
     def _ensure_bucket_sync(self) -> None:
         from botocore.exceptions import ClientError
 
+        client = self._delegate._get_client()
         try:
-            self._s3.head_bucket(Bucket=self._bucket)
+            client.head_bucket(Bucket=self._bucket)
         except ClientError as exc:
             code = exc.response.get("Error", {}).get("Code", "")
             if code in {"404", "NoSuchBucket"}:
-                self._s3.create_bucket(Bucket=self._bucket)
+                client.create_bucket(Bucket=self._bucket)
             else:
                 raise
 
@@ -69,14 +67,8 @@ class LocalObjectStorageAdapter(ObjectStorageAdapter):
 
             await asyncio.to_thread(_write)
         else:
-            def _put() -> None:
-                self._ensure_bucket_sync()
-                kwargs = {"Bucket": self._bucket, "Key": key, "Body": data}
-                if content_type:
-                    kwargs["ContentType"] = content_type
-                self._s3.put_object(**kwargs)
-
-            await asyncio.to_thread(_put)
+            await asyncio.to_thread(self._ensure_bucket_sync)
+            await self._delegate.put_object(key, data, content_type)
 
     async def get_object(self, key: str) -> bytes:
         if self._mode == "filesystem":
@@ -88,12 +80,7 @@ class LocalObjectStorageAdapter(ObjectStorageAdapter):
                 return path.read_bytes()
 
             return await asyncio.to_thread(_read)
-
-        def _get() -> bytes:
-            resp = self._s3.get_object(Bucket=self._bucket, Key=key)
-            return resp["Body"].read()
-
-        return await asyncio.to_thread(_get)
+        return await self._delegate.get_object(key)
 
     async def delete_object(self, key: str) -> None:
         if self._mode == "filesystem":
@@ -105,25 +92,13 @@ class LocalObjectStorageAdapter(ObjectStorageAdapter):
 
             await asyncio.to_thread(_delete)
         else:
-            await asyncio.to_thread(lambda: self._s3.delete_object(Bucket=self._bucket, Key=key))
+            await self._delegate.delete_object(key)
 
     async def object_exists(self, key: str) -> bool:
         if self._mode == "filesystem":
             path = self._path(key)
             return await asyncio.to_thread(path.is_file)
-
-        def _head() -> bool:
-            from botocore.exceptions import ClientError
-
-            try:
-                self._s3.head_object(Bucket=self._bucket, Key=key)
-                return True
-            except ClientError as exc:
-                if exc.response.get("Error", {}).get("Code") in {"404", "NoSuchKey", "NotFound"}:
-                    return False
-                raise
-
-        return await asyncio.to_thread(_head)
+        return await self._delegate.object_exists(key)
 
     async def list_objects(self, prefix: str = "") -> list[ObjectInfo]:
         if self._mode == "filesystem":
@@ -146,22 +121,7 @@ class LocalObjectStorageAdapter(ObjectStorageAdapter):
                 return items
 
             return await asyncio.to_thread(_list)
-
-        def _list_s3() -> list[ObjectInfo]:
-            items: list[ObjectInfo] = []
-            paginator = self._s3.get_paginator("list_objects_v2")
-            for page in paginator.paginate(Bucket=self._bucket, Prefix=prefix):
-                for obj in page.get("Contents", []):
-                    items.append(
-                        ObjectInfo(
-                            key=obj["Key"],
-                            size=int(obj["Size"]),
-                            last_modified=obj["LastModified"],
-                        )
-                    )
-            return items
-
-        return await asyncio.to_thread(_list_s3)
+        return await self._delegate.list_objects(prefix)
 
     async def health_check(self) -> None:
         if self._mode == "filesystem":

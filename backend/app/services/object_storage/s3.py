@@ -12,33 +12,38 @@ SDK      : boto3（pip install boto3；核心依赖已包含，此处仍按统�
 
 from __future__ import annotations
 
-import asyncio
-import importlib
-from typing import Any, Callable, TypeVar
+from functools import partial
+from typing import Any
+
+from app.services._sdk import SyncSDKMixin, require
 
 from .base import ObjectInfo, ObjectStorageAdapter
 
-_T = TypeVar("_T")
+_require = partial(require, provider="S3")
 
 
-def _require(module: str, pip_package: str) -> Any:
-    """懒加载 SDK；未安装时给出清晰的缺包错误。"""
-    try:
-        return importlib.import_module(module)
-    except ImportError as exc:
-        raise RuntimeError(
-            f"缺少 Python 包 '{module}'（S3 provider 需要）。"
-            f"请安装：pip install {pip_package}"
-        ) from exc
+class Adapter(SyncSDKMixin, ObjectStorageAdapter):
+    """S3 适配器：boto3 client，懒初始化并缓存。
 
-
-class Adapter(ObjectStorageAdapter):
-    """S3 适配器：boto3 client，懒初始化并缓存。"""
+    构造注入（local 适配器 minio 模式委托本类时使用）：
+    - endpoint / region：覆盖 settings 对应字段（None = 用 settings）。
+    - path_style：True 时强制 path-style 寻址（MinIO 等 S3 兼容服务需要）。
+    """
 
     _PROVIDER: str = "S3"
 
-    def __init__(self, settings: Any) -> None:
+    def __init__(
+        self,
+        settings: Any,
+        *,
+        endpoint: str | None = None,
+        region: str | None = None,
+        path_style: bool = False,
+    ) -> None:
         self._settings = settings
+        self._endpoint_override = endpoint
+        self._region_override = region
+        self._path_style = path_style
         self._client: Any = None
 
     # ------------------------------------------------------------- 内部工具
@@ -51,8 +56,8 @@ class Adapter(ObjectStorageAdapter):
             boto3 = _require("boto3", "boto3")
             s = self._settings
             kwargs: dict[str, Any] = {}
-            region = str(getattr(s, "OBJECT_STORAGE_REGION", "") or "")
-            endpoint = str(getattr(s, "OBJECT_STORAGE_ENDPOINT", "") or "")
+            region = self._region_override or str(getattr(s, "OBJECT_STORAGE_REGION", "") or "")
+            endpoint = self._endpoint_override or str(getattr(s, "OBJECT_STORAGE_ENDPOINT", "") or "")
             access_key = str(getattr(s, "OBJECT_STORAGE_ACCESS_KEY", "") or "")
             secret_key = str(getattr(s, "OBJECT_STORAGE_SECRET_KEY", "") or "")
             if region:
@@ -62,17 +67,13 @@ class Adapter(ObjectStorageAdapter):
             if access_key:
                 kwargs["aws_access_key_id"] = access_key
                 kwargs["aws_secret_access_key"] = secret_key
+            if self._path_style:
+                botocore_config = _require("botocore.config", "boto3")
+                kwargs["config"] = botocore_config.Config(
+                    s3={"addressing_style": "path"}, connect_timeout=5, read_timeout=30
+                )
             self._client = boto3.client("s3", **kwargs)
         return self._client
-
-    async def _run(self, fn: Callable[[], _T], op: str) -> _T:
-        """同步 SDK 调用统一走线程池，并把 SDK 异常包装为 RuntimeError。"""
-        try:
-            return await asyncio.to_thread(fn)
-        except RuntimeError:
-            raise
-        except Exception as exc:
-            raise RuntimeError(f"{self._PROVIDER} {op} 失败：{exc}") from exc
 
     # ------------------------------------------------------------- 接口实现
     async def put_object(

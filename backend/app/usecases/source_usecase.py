@@ -6,12 +6,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import constants
 from app.core.config import Settings
-from app.core.errors import AppError
+from app.core.errors import AppError, ensure_found
 from app.models import Source
 from app.repositories.source_repo import SourceRepository
 from app.repositories.wiki_repo import WikiRepository
 from app.services.object_storage.base import ObjectStorageAdapter
-from app.usecases.ingest_usecase import IngestUsecase
+from app.usecases.ingest_usecase import IngestUsecase, file_ext
 
 
 class SourceUsecase:
@@ -22,15 +22,14 @@ class SourceUsecase:
         self._repo = SourceRepository(session)
 
     async def _get_or_404(self, source_id: str) -> Source:
-        source = await self._repo.get(source_id)
-        if source is None:
-            raise AppError(constants.SOURCE_NOT_FOUND, f"source not found: {source_id}",
-                           status.HTTP_404_NOT_FOUND)
-        return source
+        return ensure_found(
+            await self._repo.get(source_id),
+            constants.SOURCE_NOT_FOUND,
+            f"source not found: {source_id}",
+        )
 
-    async def list(self) -> tuple[list[Source], int]:
-        items = await self._repo.list()
-        return items, len(items)
+    async def list(self) -> list[Source]:
+        return await self._repo.list()
 
     async def get(self, source_id: str) -> Source:
         return await self._get_or_404(source_id)
@@ -38,7 +37,7 @@ class SourceUsecase:
     async def create_from_upload(
         self, filename: str, data: bytes, mime_type: str | None, title: str | None
     ) -> Source:
-        ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+        ext = file_ext(filename)
         allowed = self._settings.upload_allowed_extensions
         if ext not in allowed:
             raise AppError(

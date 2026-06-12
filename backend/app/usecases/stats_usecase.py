@@ -1,12 +1,10 @@
 """统计 usecase。"""
 from __future__ import annotations
 
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.repositories.conversation_repo import ConversationRepository
-from app.repositories.llm_provider_repo import LLMProviderRepository
-from app.repositories.source_repo import SourceRepository
-from app.repositories.wiki_repo import WikiRepository
+from app.models import Conversation, LLMProvider, Source, WikiPage
 from app.schemas.stats import StatsOut
 
 
@@ -15,9 +13,17 @@ class StatsUsecase:
         self._session = session
 
     async def get(self) -> StatsOut:
+        # 4 个 COUNT 合并为一条 SQL（标量子查询），单次往返
+        stmt = select(
+            select(func.count(Source.id)).scalar_subquery().label("sources"),
+            select(func.count(WikiPage.id)).scalar_subquery().label("wiki_pages"),
+            select(func.count(Conversation.id)).scalar_subquery().label("conversations"),
+            select(func.count(LLMProvider.id)).scalar_subquery().label("providers"),
+        )
+        row = (await self._session.execute(stmt)).one()
         return StatsOut(
-            sources=await SourceRepository(self._session).count(),
-            wiki_pages=await WikiRepository(self._session).count(),
-            conversations=await ConversationRepository(self._session).count(),
-            providers=await LLMProviderRepository(self._session).count(),
+            sources=row.sources,
+            wiki_pages=row.wiki_pages,
+            conversations=row.conversations,
+            providers=row.providers,
         )

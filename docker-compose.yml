@@ -13,6 +13,7 @@ services:
     environment:
       TZ: ${TZ:-UTC}
       # compose 网络内连接覆盖（.env 中端口是宿主机映射端口，容器内用服务名+容器端口）
+      BACKEND_PORT: "8000"
       DB_HOST: postgres
       DB_PORT: "5432"
       CACHE_HOST: redis
@@ -51,7 +52,8 @@ services:
         condition: service_healthy
     healthcheck:
       # wget 由 busybox 提供：frontend 镜像基底必须用 nginx:alpine（debian 版 nginx 无 wget/curl）
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:80/"]
+      # 用 127.0.0.1 而非 localhost：Alpine 下 localhost 先解析 ::1，nginx 须 IPv4/IPv6 双监听才稳
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:80/healthz"]
       interval: 15s
       timeout: 3s
       retries: 3
@@ -97,7 +99,9 @@ services:
   qdrant:
     image: qdrant/qdrant:v1.12.4
     environment:
-      QDRANT__SERVICE__API_KEY: ${VECTOR_DB_API_KEY:-}
+      # 注意：QDRANT__SERVICE__API_KEY 即使为空串也会被 qdrant 视为"启用鉴权"导致全部请求 401；
+      # 需要鉴权时取消下一行注释，并同步设置 .env 的 VECTOR_DB_API_KEY
+      # QDRANT__SERVICE__API_KEY: ${VECTOR_DB_API_KEY}
       TZ: ${TZ:-UTC}
     ports:
       - "${VECTOR_DB_PORT}:6333"

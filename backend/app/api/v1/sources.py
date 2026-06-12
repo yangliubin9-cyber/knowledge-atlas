@@ -11,8 +11,8 @@ router = APIRouter(prefix="/sources", tags=["sources"])
 
 @router.get("", response_model=ListResponse[SourceOut])
 async def list_sources(usecase: SourceUC):
-    items, total = await usecase.list()
-    return {"items": items, "total": total}
+    items = await usecase.list()
+    return ListResponse(items=items, total=len(items))
 
 
 @router.post("", response_model=SourceOut, status_code=status.HTTP_201_CREATED)

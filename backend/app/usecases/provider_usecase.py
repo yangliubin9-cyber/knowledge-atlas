@@ -13,7 +13,7 @@ from app.core.security import decrypt_secret, encrypt_secret, mask_secret
 from app.models import LLMProvider
 from app.repositories.llm_provider_repo import LLMProviderRepository
 from app.schemas.llm_provider import ProviderCreate, ProviderOut, ProviderTestResult, ProviderUpdate
-from app.usecases.llm_support import build_client
+from app.usecases.llm_support import build_client, get_provider_or_404
 
 
 class ProviderUsecase:
@@ -32,15 +32,11 @@ class ProviderUsecase:
         return out
 
     async def _get_or_404(self, provider_id: str) -> LLMProvider:
-        provider = await self._repo.get(provider_id)
-        if provider is None:
-            raise AppError(constants.PROVIDER_NOT_FOUND, f"llm provider not found: {provider_id}",
-                           status.HTTP_404_NOT_FOUND)
-        return provider
+        return await get_provider_or_404(self._repo, provider_id)
 
-    async def list(self) -> tuple[list[ProviderOut], int]:
+    async def list(self) -> list[ProviderOut]:
         providers = await self._repo.list()
-        return [self._to_out(p) for p in providers], len(providers)
+        return [self._to_out(p) for p in providers]
 
     async def get(self, provider_id: str) -> ProviderOut:
         return self._to_out(await self._get_or_404(provider_id))

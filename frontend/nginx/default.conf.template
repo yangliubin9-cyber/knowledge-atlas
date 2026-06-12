@@ -2,6 +2,7 @@
 # ${BACKEND_UPSTREAM} 由容器启动时 envsubst 注入（默认 http://backend:8000）
 server {
     listen 80;
+    listen [::]:80;
     server_name _;
 
     root /usr/share/nginx/html;

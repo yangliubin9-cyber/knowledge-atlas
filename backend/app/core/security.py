@@ -6,11 +6,13 @@
 from __future__ import annotations
 
 import base64
+import functools
 import hashlib
 
 from cryptography.fernet import Fernet, InvalidToken
 
 
+@functools.lru_cache(maxsize=4)
 def _fernet(secret_key: str) -> Fernet:
     digest = hashlib.sha256(secret_key.encode("utf-8")).digest()
     return Fernet(base64.urlsafe_b64encode(digest))
