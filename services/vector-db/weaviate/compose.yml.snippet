@@ -1,0 +1,25 @@
+# knowledge-atlas — weaviate compose 片段
+# 用法：将 services: 下的块合并进项目根 docker-compose.yml；顶层 volumes: 一并合并。
+# 端口映射使用项目端口段 17000-17009：同一时刻只激活一个向量库 provider，
+# 故 weaviate 复用 +7 槽位 = 17007（容器内 8080）。
+services:
+  weaviate:
+    image: semitechnologies/weaviate:1.28.4
+    restart: unless-stopped
+    environment:
+      AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "false"
+      PERSISTENCE_DATA_PATH: /var/lib/weaviate
+      DEFAULT_VECTORIZER_MODULE: none      # 向量由应用侧生成，不用内置 vectorizer
+    ports:
+      - "${VECTOR_DB_PORT:-17007}:8080"
+    volumes:
+      - knowledge-atlas_weaviate_data:/var/lib/weaviate
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/v1/.well-known/ready || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+volumes:
+  knowledge-atlas_weaviate_data:

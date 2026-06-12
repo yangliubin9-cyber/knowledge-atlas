@@ -1,0 +1,22 @@
+# knowledge-atlas — tidb compose 片段（单节点演示拓扑，生产建议客户集群部署）
+# 用法：将 services: 下的块合并进项目根 docker-compose.yml；顶层 volumes: 一并合并。
+# 端口映射使用项目端口段 17000-17009：同一时刻只激活一个数据库 provider，
+# 故 tidb 复用 +2 槽位 = 17002（容器内为 TiDB 原生 4000）。
+services:
+  tidb:
+    image: pingcap/tidb:v8.5.0
+    restart: unless-stopped
+    # 单节点 mocktikv 模式仅用于演示 / 集成测试；生产由客户部署 PD+TiKV+TiDB 集群
+    ports:
+      - "${DB_PORT:-17002}:4000"
+    volumes:
+      - knowledge-atlas_tidb_data:/tmp/tidb
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:10080/status || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+volumes:
+  knowledge-atlas_tidb_data:

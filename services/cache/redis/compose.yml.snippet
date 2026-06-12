@@ -1,0 +1,25 @@
+# knowledge-atlas — redis compose 片段（唯一 Cache provider）
+# 用法：将 services: 下的块合并进项目根 docker-compose.yml；顶层 volumes: 一并合并。
+# 端口映射使用项目端口段 17000-17009：redis = 17003（端口段 +3，容器内 6379）。
+# requirepass 不写死在 redis.conf，由命令行注入 ${CACHE_PASSWORD}（配置文件中只留说明）。
+services:
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf", "--requirepass", "${CACHE_PASSWORD}"]
+    ports:
+      - "${CACHE_PORT:-17003}:6379"
+    volumes:
+      - ./services/cache/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+      - knowledge-atlas_redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a $$CACHE_PASSWORD --no-auth-warning ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    environment:
+      CACHE_PASSWORD: ${CACHE_PASSWORD}
+
+volumes:
+  knowledge-atlas_redis_data:

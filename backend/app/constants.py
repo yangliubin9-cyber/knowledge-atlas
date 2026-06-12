@@ -1,0 +1,57 @@
+"""跨模块共享常量。"""
+
+# ---- 统一错误码（UPPER_SNAKE_CASE，<DOMAIN>_<REASON>）----
+VALIDATION_ERROR = "VALIDATION_ERROR"
+INTERNAL_ERROR = "INTERNAL_ERROR"
+NOT_FOUND = "NOT_FOUND"
+METHOD_NOT_ALLOWED = "METHOD_NOT_ALLOWED"
+HTTP_ERROR = "HTTP_ERROR"
+
+PROVIDER_NOT_FOUND = "PROVIDER_NOT_FOUND"
+PROVIDER_TEST_FAILED = "PROVIDER_TEST_FAILED"
+SOURCE_NOT_FOUND = "SOURCE_NOT_FOUND"
+INGEST_FAILED = "INGEST_FAILED"
+CHAT_NO_PROVIDER = "CHAT_NO_PROVIDER"
+CONVERSATION_NOT_FOUND = "CONVERSATION_NOT_FOUND"
+WIKI_PAGE_NOT_FOUND = "WIKI_PAGE_NOT_FOUND"
+
+# ---- 文档源状态 ----
+SOURCE_STATUS_PENDING = "pending"
+SOURCE_STATUS_PROCESSING = "processing"
+SOURCE_STATUS_COMPLETED = "completed"
+SOURCE_STATUS_FAILED = "failed"
+
+# ---- Wiki ----
+WIKI_KINDS = ("overview", "entity", "concept", "source-summary")
+OVERVIEW_SLUG = "index"
+LINT_REPORT_SLUG = "lint-report"
+
+# ---- LLM 供应商类型 ----
+PROVIDER_TYPE_OPENAI_COMPATIBLE = "openai-compatible"
+PROVIDER_TYPE_ANTHROPIC = "anthropic"
+PROVIDER_TYPES = (PROVIDER_TYPE_OPENAI_COMPATIBLE, PROVIDER_TYPE_ANTHROPIC)
+
+# ---- ingest 分块 ----
+CHUNK_SIZE = 1000
+CHUNK_OVERLAP = 200
+# 单个 source 的最大分块数（chunk 向量点 ID 由 uuid5(source_id:index) 确定性派生，
+# 删除 source 时按 0..MAX 范围反推 ID 清理向量库）
+MAX_CHUNKS_PER_SOURCE = 1024
+EMBED_BATCH_SIZE = 32
+
+# ---- 向量库 ----
+VECTOR_CHUNKS_COLLECTION_SUFFIX = "chunks"
+
+# ---- 缓存 key 规范：knowledge-atlas:<域>:<实体> ----
+CACHE_KEY_PREFIX = "knowledge-atlas"
+
+# ---- 会话 ----
+DEFAULT_CONVERSATION_TITLE = "新对话"
+CHAT_HISTORY_LIMIT = 20
+
+# ---- 外部调用 ----
+LLM_TIMEOUT_SECONDS = 60.0
+READY_CHECK_TIMEOUT_SECONDS = 3.0
+
+# ---- 单行设置表主键 ----
+APP_SETTINGS_SINGLETON_ID = "singleton"

@@ -1,0 +1,22 @@
+# knowledge-atlas — qdrant compose 片段（默认 Vector DB provider）
+# 用法：将 services: 下的块合并进项目根 docker-compose.yml；顶层 volumes: 一并合并。
+# 端口映射使用项目端口段 17000-17009：qdrant HTTP = 17007（+7，容器内 6333）；
+# gRPC 如需对宿主机暴露用预留 +9 槽位 = 17009（容器内 6334）。
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.13.4
+    restart: unless-stopped
+    ports:
+      - "${VECTOR_DB_PORT:-17007}:6333"
+      # - "17009:6334"   # gRPC，按需启用（端口段 +9 预留槽位）
+    volumes:
+      - knowledge-atlas_qdrant_data:/qdrant/storage
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  knowledge-atlas_qdrant_data:

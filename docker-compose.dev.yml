@@ -1,0 +1,79 @@
+# knowledge-atlas — 本地开发依赖（仅依赖服务，不含 app；00-Global/local-development.md §1）
+# 用途：本地开发时起 postgres/redis/qdrant/minio 裸依赖；前后端进程本地裸跑（uvicorn --reload / vite）
+# 这不是交付物——交付用 docker-compose.yml。两者用途不同，勿混淆。
+
+name: knowledge-atlas-dev
+
+services:
+  postgres:
+    image: postgres:16.4
+    environment:
+      POSTGRES_USER: knowledge-atlas
+      POSTGRES_PASSWORD: devpassword          # 仅本地开发弱密码，绝不进交付
+      POSTGRES_DB: knowledge-atlas
+      TZ: UTC
+      PGTZ: UTC
+    ports:
+      - "17002:5432"
+    volumes:
+      - knowledge-atlas_dev_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U knowledge-atlas"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  redis:
+    image: redis:7.4
+    command: ["redis-server", "--requirepass", "devpassword", "--appendonly", "yes"]
+    ports:
+      - "17003:6379"
+    volumes:
+      - knowledge-atlas_dev_redis:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a devpassword ping | grep PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  qdrant:
+    image: qdrant/qdrant:v1.12.4
+    environment:
+      TZ: UTC
+    ports:
+      - "17007:6333"
+    volumes:
+      - knowledge-atlas_dev_qdrant:/qdrant/storage
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333' || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  # 本地默认 OBJECT_STORAGE_PROVIDER=local + filesystem 模式（不需要 minio）；
+  # 调试 minio 双模时：docker compose -f docker-compose.dev.yml --profile minio up -d
+  minio:
+    image: minio/minio:RELEASE.2024-10-13T13-34-11Z
+    profiles: [minio]
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: devminio
+      MINIO_ROOT_PASSWORD: devminio123          # 仅本地开发弱密码
+      TZ: UTC
+    ports:
+      - "17005:9000"
+      - "17006:9001"
+    volumes:
+      - knowledge-atlas_dev_minio:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  knowledge-atlas_dev_postgres:
+  knowledge-atlas_dev_redis:
+  knowledge-atlas_dev_qdrant:
+  knowledge-atlas_dev_minio:

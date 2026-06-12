@@ -1,0 +1,24 @@
+# knowledge-atlas — postgres compose 片段
+# 用法：将 services: 下的块合并进项目根 docker-compose.yml；顶层 volumes: 一并合并。
+# 端口映射使用项目端口段 17000-17009：postgres = 17002（端口段 +2；容器内仍为 5432）。
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
+    ports:
+      - "${DB_PORT:-17002}:5432"
+    volumes:
+      - knowledge-atlas_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  knowledge-atlas_postgres_data:

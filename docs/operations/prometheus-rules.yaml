@@ -1,0 +1,23 @@
+# knowledge-atlas — Prometheus 告警规则骨架
+# TODO(bootstrap)：阈值随 golden path 基准测试实测后定稿（observability-baseline §9 必备告警集）
+groups:
+  - name: knowledge-atlas-availability
+    rules:
+      - alert: BackendDown
+        expr: up{job="knowledge-atlas-backend"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations: {summary: "backend 探针不可达（17001）"}
+      - alert: ReadinessFailing
+        expr: probe_success{job="knowledge-atlas-readyz"} == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations: {summary: "/healthz/ready 持续失败，依赖（DB/redis/qdrant/对象存储）异常"}
+  - name: knowledge-atlas-performance
+    rules:
+      - alert: HighErrorRate
+        expr: sum(rate(http_requests_total{job="knowledge-atlas-backend",status=~"5.."}[5m])) / sum(rate(http_requests_total{job="knowledge-atlas-backend"}[5m])) > 0.05
+        for: 10m
+        labels: {severity: warning}
+        annotations: {summary: "5xx 错误率 > 5%"}
+      # TODO(bootstrap)：补 ingest 失败率 / LLM 调用延迟 P95 / 向量检索延迟 / 磁盘水位 告警

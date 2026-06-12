@@ -1,0 +1,26 @@
+# knowledge-atlas — milvus compose 片段（standalone 演示拓扑）
+# 用法：将 services: 下的块合并进项目根 docker-compose.yml；顶层 volumes: 一并合并。
+# 端口映射使用项目端口段 17000-17009：同一时刻只激活一个向量库 provider，
+# 故 milvus 复用 +7 槽位 = 17007（容器内 19530，gRPC）。
+# 注意：Milvus standalone 内嵌 etcd/local storage（embedded 模式）；生产大规模场景建议客户独立部署集群版。
+services:
+  milvus:
+    image: milvusdb/milvus:v2.5.4
+    restart: unless-stopped
+    command: ["milvus", "run", "standalone"]
+    environment:
+      ETCD_USE_EMBED: "true"
+      COMMON_STORAGETYPE: local
+    ports:
+      - "${VECTOR_DB_PORT:-17007}:19530"
+    volumes:
+      - knowledge-atlas_milvus_data:/var/lib/milvus
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9091/healthz || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+volumes:
+  knowledge-atlas_milvus_data:

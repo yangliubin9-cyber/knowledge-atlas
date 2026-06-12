@@ -1,0 +1,183 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * Design tokens（HSL 三元组，配合 tailwind.config.ts 的 hsl(var(--x) / <alpha>)）。
+ * 项目覆盖规则：主色为 Atlas 青绿 teal（#0D9488 一档），非全局默认 #34C759。
+ * 客户白标改色只需覆盖 --primary / --ring / --accent 一组。
+ */
+:root {
+  --background: 0 0% 98%; /* 内容区 #FAFAFA 级浅灰 */
+  --foreground: 220 12% 12%;
+
+  --card: 0 0% 100%; /* 侧栏 / 卡片白 */
+  --card-foreground: 220 12% 12%;
+
+  --popover: 0 0% 100%;
+  --popover-foreground: 220 12% 12%;
+
+  --primary: 175 84% 32%; /* teal-600 #0D9488 */
+  --primary-foreground: 0 0% 100%;
+
+  --secondary: 220 14% 95%;
+  --secondary-foreground: 220 10% 28%;
+
+  --muted: 220 14% 95%;
+  --muted-foreground: 220 9% 45%;
+
+  --accent: 172 52% 94%; /* 浅 teal：导航激活态 / 用户气泡 */
+  --accent-foreground: 175 84% 24%;
+
+  --destructive: 0 72% 47%;
+  --destructive-foreground: 0 0% 100%;
+
+  --success: 152 64% 36%;
+  --warning: 38 92% 44%;
+
+  --border: 220 13% 90%;
+  --input: 220 13% 87%;
+  --ring: 175 84% 32%;
+
+  --overlay: 220 15% 10%;
+
+  --radius: 0.625rem;
+}
+
+[data-theme='dark'] {
+  --background: 220 12% 8%;
+  --foreground: 220 12% 92%;
+
+  --card: 220 11% 11%;
+  --card-foreground: 220 12% 92%;
+
+  --popover: 220 11% 12%;
+  --popover-foreground: 220 12% 92%;
+
+  --primary: 173 72% 40%; /* 暗色下略亮的 teal-500 档 */
+  --primary-foreground: 0 0% 100%;
+
+  --secondary: 220 10% 17%;
+  --secondary-foreground: 220 10% 80%;
+
+  --muted: 220 10% 16%;
+  --muted-foreground: 220 9% 60%;
+
+  --accent: 175 45% 15%;
+  --accent-foreground: 172 60% 64%;
+
+  --destructive: 0 62% 50%;
+  --destructive-foreground: 0 0% 100%;
+
+  --success: 152 56% 46%;
+  --warning: 38 90% 54%;
+
+  --border: 220 10% 19%;
+  --input: 220 10% 23%;
+  --ring: 173 72% 40%;
+
+  --overlay: 0 0% 0%;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+  }
+}
+
+@layer components {
+  /* AI 回复 / wiki 阅读视图的 markdown 排版（颜色全部走 token） */
+  .markdown-body {
+    @apply text-sm leading-relaxed text-foreground;
+    overflow-wrap: anywhere;
+  }
+  .markdown-body > :first-child {
+    @apply mt-0;
+  }
+  .markdown-body > :last-child {
+    @apply mb-0;
+  }
+  .markdown-body h1 {
+    @apply mb-3 mt-5 text-xl font-semibold;
+  }
+  .markdown-body h2 {
+    @apply mb-2.5 mt-5 text-lg font-semibold;
+  }
+  .markdown-body h3 {
+    @apply mb-2 mt-4 text-base font-semibold;
+  }
+  .markdown-body h4,
+  .markdown-body h5,
+  .markdown-body h6 {
+    @apply mb-2 mt-3 text-sm font-semibold;
+  }
+  .markdown-body p {
+    @apply my-2.5;
+  }
+  .markdown-body ul {
+    @apply my-2.5 list-disc space-y-1 pl-5;
+  }
+  .markdown-body ol {
+    @apply my-2.5 list-decimal space-y-1 pl-5;
+  }
+  .markdown-body a {
+    @apply text-primary underline underline-offset-2;
+  }
+  .markdown-body blockquote {
+    @apply my-3 border-l-2 border-primary/40 pl-3 text-muted-foreground;
+  }
+  .markdown-body code {
+    @apply rounded bg-muted px-1.5 py-0.5 font-mono text-[0.8125em];
+  }
+  .markdown-body pre {
+    @apply my-3 overflow-x-auto rounded-lg bg-muted p-3;
+  }
+  .markdown-body pre code {
+    @apply block bg-transparent p-0 text-xs leading-relaxed;
+  }
+  .markdown-body table {
+    @apply my-3 w-full border-collapse text-left;
+  }
+  .markdown-body th,
+  .markdown-body td {
+    @apply border border-border px-2.5 py-1.5 text-sm;
+  }
+  .markdown-body th {
+    @apply bg-muted font-medium;
+  }
+  .markdown-body hr {
+    @apply my-4 border-border;
+  }
+}
+
+@layer utilities {
+  /* 统一轻柔过渡：220ms，Apple 常用缓动 */
+  .transition-soft {
+    transition-property: color, background-color, border-color, opacity,
+      box-shadow, transform;
+    transition-duration: 220ms;
+    transition-timing-function: cubic-bezier(0.25, 0.1, 0.25, 1);
+  }
+}
+
+/* 尊重系统级"减少动画"（a11y 全局兜底，此处 !important 为压平所有动效的标准做法） */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

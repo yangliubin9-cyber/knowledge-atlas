@@ -1,0 +1,26 @@
+# knowledge-atlas — pgvecto-rs compose 片段（PostgreSQL + vectors 扩展）
+# 用法：将 services: 下的块合并进项目根 docker-compose.yml；顶层 volumes: 一并合并。
+# 端口映射使用项目端口段 17000-17009：同一时刻只激活一个向量库 provider，
+# 故 pgvecto-rs 复用 +7 槽位 = 17007（容器内 5432）。
+# 注意：这是独立于业务库的向量专用 Postgres 实例（铁律一：不与 DATABASE 分类的 postgres 共用实例）。
+services:
+  pgvecto-rs:
+    image: tensorchord/pgvecto-rs:pg16-v0.4.0
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${VECTOR_DB_USER:-knowledge-atlas-vector}
+      POSTGRES_PASSWORD: ${VECTOR_DB_PASSWORD}
+      POSTGRES_DB: ${VECTOR_DB_NAME:-knowledge_atlas_vectors}
+    ports:
+      - "${VECTOR_DB_PORT:-17007}:5432"
+    volumes:
+      - knowledge-atlas_pgvecto-rs_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${VECTOR_DB_USER:-knowledge-atlas-vector}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+volumes:
+  knowledge-atlas_pgvecto-rs_data:

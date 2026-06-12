@@ -1,0 +1,42 @@
+# knowledge-atlas 客户配置样例（铁律七：每字段注释；敏感字段引用外部 Secret 不写明文）
+image:
+  registry: "registry.customer.local"   # 客户私有镜像仓库地址（⇄ IMAGE_REGISTRY）
+  tag: "1.0.0"                          # 部署版本 = 交付的 git tag，禁 latest（⇄ IMAGE_TAG）
+  pullSecrets: ["regcred"]              # kubectl create secret docker-registry regcred ...
+
+env: prod                               # 环境标识（⇄ ENV）
+tz: UTC                                 # 全栈统一 UTC，展示层转换（⇄ TZ）
+
+logging:
+  level: INFO                           # ⇄ LOG_LEVEL
+
+database:
+  provider: postgres                    # postgres | mysql | oracle | tidb（铁律二全 provider 可选）
+  host: "db.customer.local"             # 客户数据库地址（⇄ DB_HOST）
+  existingSecret: "knowledge-atlas-db" # 含 password 键的 Secret # SECRET
+
+cache:
+  provider: redis
+  host: "redis.customer.local"          # ⇄ CACHE_HOST
+  existingSecret: "knowledge-atlas-redis"   # SECRET
+
+vectorDb:
+  provider: qdrant                      # 10 provider 可选（⇄ VECTOR_DB_PROVIDER）
+  host: "qdrant.customer.local"         # ⇄ VECTOR_DB_HOST
+  existingSecret: "knowledge-atlas-vectordb"  # SECRET（api-key）
+
+objectStorage:
+  provider: local                       # local | s3 | azure-blob | aliyun-oss | ...（⇄ OBJECT_STORAGE_PROVIDER）
+  localMode: filesystem                 # ⇄ OBJECT_STORAGE_LOCAL_MODE
+  bucket: "knowledge-atlas-sources"     # ⇄ OBJECT_STORAGE_BUCKET
+  existingSecret: "knowledge-atlas-objstore"  # SECRET（accessKey/secretKey）
+
+app:
+  existingSecret: "knowledge-atlas-app" # SECRET（APP_SECRET_KEY，LLM Key 静态加密）
+
+ingress:
+  enabled: true
+  host: "app.customer.local"            # 客户访问域名
+  tls:
+    enabled: true
+    secretName: "knowledge-atlas-tls"  # TLS 证书 Secret

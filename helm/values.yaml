@@ -1,0 +1,85 @@
+# knowledge-atlas values（默认值；键名与 .env.example / GitLab CI variables 机械映射）
+# IMAGE_REGISTRY ⇄ image.registry；ENV ⇄ env；LOG_LEVEL ⇄ logging.level；
+# DATABASE_PROVIDER ⇄ database.provider；DB_* ⇄ database.*（历史命名例外，见 .env.example 头注）；
+# CACHE_* ⇄ cache.*；OTEL_* ⇄ otel.*
+
+image:
+  registry: "registry.example.com"
+  tag: ""                 # 必填 = git tag，禁 latest
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+
+replicaCount:
+  backend: 1
+  frontend: 1
+
+env: dev                  # ⇄ ENV：dev | staging | prod
+tz: UTC                   # ⇄ TZ：全栈统一 UTC
+
+logging:
+  level: INFO             # ⇄ LOG_LEVEL
+  format: json
+
+database:                 # ⇄ DATABASE_PROVIDER / DB_*
+  provider: postgres
+  host: ""
+  port: 5432
+  user: "knowledge-atlas"
+  existingSecret: ""      # 密码引用外部 Secret（键 password），不写明文
+  name: "knowledge-atlas"
+  poolSize: 10
+  sslMode: prefer
+
+cache:                    # ⇄ CACHE_*
+  provider: redis
+  host: ""
+  port: 6379
+  existingSecret: ""
+
+vectorDb:                 # ⇄ VECTOR_DB_* / EMBEDDING_DIM / VECTOR_DISTANCE_METRIC
+  provider: qdrant
+  host: ""
+  port: 6333
+  existingSecret: ""      # apiKey 引用外部 Secret（键 api-key），不写明文
+  collectionPrefix: knowledge_atlas
+  embeddingDim: 1536
+  distanceMetric: cosine
+
+objectStorage:            # ⇄ OBJECT_STORAGE_*
+  provider: local
+  localMode: filesystem   # filesystem | minio
+  localPath: /data/storage
+  bucket: knowledge-atlas-sources
+  endpoint: ""
+  region: ""
+  existingSecret: ""      # accessKey / secretKey 引用外部 Secret，不写明文
+
+app:                      # ⇄ APP_SECRET_KEY / UPLOAD_* / RETRIEVAL_TOP_K
+  existingSecret: ""      # APP_SECRET_KEY 引用外部 Secret（键 secret-key）
+  uploadMaxSizeMb: 100
+  uploadAllowedExtensions: "pdf,txt,md,docx"
+  retrievalTopK: 5
+
+otel:                     # ⇄ OTEL_*
+  tracesEnabled: false
+  exporterOtlpMetricsEnabled: false
+  tracesSamplerArg: 0.1
+
+resources:
+  backend:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits:   { cpu: "2",  memory: 2Gi }
+  frontend:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits:   { cpu: "1",  memory: 512Mi }
+
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  tls:
+    enabled: true
+    secretName: ""
+
+# templates/ 已含 backend/frontend Deployment+Service（带三探针）与连通性测试骨架；
+# ingress/configmap/secret/hpa/pdb/networkpolicy/rbac 按 04-Deployment/helm.md 在补齐集阶段补全
