@@ -1,20 +1,13 @@
 import { useMemo, useState } from 'react';
-import { BookOpen, Loader2 } from 'lucide-react';
+import { BookOpen } from 'lucide-react';
 
 import type { WikiPageSummary } from '@/api/types';
-import { Markdown } from '@/components/Markdown';
+import { WikiPageDialog } from '@/components/home/WikiPageDialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useWikiPage, useWikiPages } from '@/hooks/useWiki';
+import { useWikiPages } from '@/hooks/useWiki';
 import { formatRelativeTime } from '@/lib/utils';
 
 function groupByKind(items: WikiPageSummary[]): Map<string, WikiPageSummary[]> {
@@ -35,7 +28,6 @@ function groupByKind(items: WikiPageSummary[]): Map<string, WikiPageSummary[]> {
 export function WikiPanel(): JSX.Element {
   const pagesQuery = useWikiPages();
   const [activeSlug, setActiveSlug] = useState<string | null>(null);
-  const pageQuery = useWikiPage(activeSlug);
 
   const items = pagesQuery.data?.items ?? [];
   const groups = useMemo(() => groupByKind(pagesQuery.data?.items ?? []), [pagesQuery.data]);
@@ -97,29 +89,7 @@ export function WikiPanel(): JSX.Element {
         ))}
       </CardContent>
 
-      <Dialog open={activeSlug !== null} onOpenChange={(open) => !open && setActiveSlug(null)}>
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              {pageQuery.data?.title ?? '加载中…'}
-              {pageQuery.data !== undefined && (
-                <Badge variant="default">{pageQuery.data.kind}</Badge>
-              )}
-            </DialogTitle>
-          </DialogHeader>
-          <ScrollArea className="max-h-[60vh] pr-3">
-            {pageQuery.isLoading && (
-              <div className="flex items-center justify-center py-10 text-muted-foreground">
-                <Loader2 className="h-5 w-5 animate-spin" />
-              </div>
-            )}
-            {pageQuery.isError && (
-              <p className="py-6 text-center text-sm text-destructive">页面加载失败</p>
-            )}
-            {pageQuery.data !== undefined && <Markdown content={pageQuery.data.content} />}
-          </ScrollArea>
-        </DialogContent>
-      </Dialog>
+      <WikiPageDialog slug={activeSlug} onSlugChange={setActiveSlug} />
     </Card>
   );
 }

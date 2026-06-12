@@ -7,11 +7,14 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.schemas.common import UTCDateTime
 
 ProviderType = Literal["openai-compatible", "anthropic"]
+# 入参类型：'auto'（默认）= 后端按 Base URL + API Key 自动探测实际类型；
+# 显式传具体类型为高级用法（跳过探测）。响应中的 type 永远是探测后的具体类型。
+ProviderTypeInput = Literal["auto", "openai-compatible", "anthropic"]
 
 
 class ProviderCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
-    type: ProviderType
+    type: ProviderTypeInput = "auto"
     base_url: str = ""
     api_key: str = ""
     models: list[str] = Field(default_factory=list)
@@ -23,7 +26,7 @@ class ProviderCreate(BaseModel):
 
 class ProviderUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
-    type: ProviderType | None = None
+    type: ProviderTypeInput | None = None
     base_url: str | None = None
     api_key: str | None = None
     models: list[str] | None = None

@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { Loader2, Trash2 } from 'lucide-react';
 
 import type { Conversation } from '@/api/types';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { formatRelativeTime } from '@/lib/utils';
 import { cn } from '@/lib/utils';
@@ -13,7 +15,7 @@ interface HistoryPanelProps {
   onDelete: (id: string) => void;
 }
 
-/** 「历史」抽屉面板：会话列表，hover 显删除 */
+/** 「历史」抽屉面板：会话列表，hover 显删除（删除前 ConfirmDialog 二次确认） */
 export function HistoryPanel({
   conversations,
   isLoading,
@@ -21,6 +23,8 @@ export function HistoryPanel({
   onSelect,
   onDelete,
 }: HistoryPanelProps): JSX.Element {
+  const [pendingDelete, setPendingDelete] = useState<Conversation | null>(null);
+
   return (
     <div className="flex w-72 shrink-0 flex-col border-r border-border bg-card">
       <div className="flex h-14 shrink-0 items-center border-b border-border px-4">
@@ -67,7 +71,7 @@ export function HistoryPanel({
                 type="button"
                 aria-label="删除会话"
                 className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-muted-foreground opacity-0 transition-soft hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100"
-                onClick={() => onDelete(c.id)}
+                onClick={() => setPendingDelete(c)}
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
@@ -75,6 +79,24 @@ export function HistoryPanel({
           ))}
         </div>
       </ScrollArea>
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title="删除会话"
+        description={`确定删除「${pendingDelete?.title ?? '未命名对话'}」吗？删除后不可恢复。`}
+        confirmLabel="删除"
+        destructive
+        onOpenChange={(open) => {
+          if (!open) {
+            setPendingDelete(null);
+          }
+        }}
+        onConfirm={() => {
+          if (pendingDelete !== null) {
+            onDelete(pendingDelete.id);
+          }
+          setPendingDelete(null);
+        }}
+      />
     </div>
   );
 }

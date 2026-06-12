@@ -1,8 +1,9 @@
-"""LLM 客户端工厂。"""
+"""LLM 客户端工厂与供应商类型探测入口。"""
 from __future__ import annotations
 
 from app.constants import PROVIDER_TYPE_ANTHROPIC, PROVIDER_TYPE_OPENAI_COMPATIBLE
 from app.services.llm.base import LLMClient
+from app.services.llm.detect import detect_provider_type
 
 
 def create_llm_client(provider_type: str, base_url: str | None, api_key: str | None) -> LLMClient:
@@ -18,4 +19,4 @@ def create_llm_client(provider_type: str, base_url: str | None, api_key: str | N
     raise ValueError(f"unsupported llm provider type: {provider_type!r}")
 
 
-__all__ = ["LLMClient", "create_llm_client"]
+__all__ = ["LLMClient", "create_llm_client", "detect_provider_type"]

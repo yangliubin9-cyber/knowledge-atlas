@@ -27,6 +27,12 @@ const THEME_OPTIONS: { mode: ThemeMode; label: string; icon: LucideIcon }[] = [
 ];
 
 /**
+ * 「跟随默认供应商」选项的哨兵值（Radix SelectItem 不允许空字符串 value）；
+ * 选中后写入 null，后端会回退到供应商页星标（is_default）的供应商。
+ */
+const FOLLOW_DEFAULT_PROVIDER = '__follow_default_provider__';
+
+/**
  * 模型与检索表单：本地只存用户改动（draft），渲染期与服务端数据合并派生；
  * top_k 越界等校验交给后端 422，错误经 getErrorMessage 统一展示。
  */
@@ -61,6 +67,10 @@ function ModelSettingsForm(): JSX.Element {
   const providers = providersQuery.data?.items ?? [];
   const chatProvider = providers.find((p) => p.id === form.default_provider_id);
   const embeddingProvider = providers.find((p) => p.id === form.embedding_provider_id);
+  // 供应商页星标（is_default）的供应商：设置为空时后端对话会回退到它
+  const starredProvider = providers.find((p) => p.is_default);
+  const followPlaceholder =
+    starredProvider !== undefined ? `跟随默认供应商（${starredProvider.name}）` : '未设置';
 
   const handleSave = (): void => {
     setSaved(false);
@@ -79,13 +89,18 @@ function ModelSettingsForm(): JSX.Element {
         <Select
           value={form.default_provider_id ?? ''}
           onValueChange={(v) =>
-            setDraft((d) => ({ ...d, default_provider_id: v, default_model: null }))
+            setDraft((d) => ({
+              ...d,
+              default_provider_id: v === FOLLOW_DEFAULT_PROVIDER ? null : v,
+              default_model: null,
+            }))
           }
         >
           <SelectTrigger>
-            <SelectValue placeholder="未设置" />
+            <SelectValue placeholder={followPlaceholder} />
           </SelectTrigger>
           <SelectContent>
+            <SelectItem value={FOLLOW_DEFAULT_PROVIDER}>跟随默认供应商</SelectItem>
             {providers.map((p) => (
               <SelectItem key={p.id} value={p.id}>
                 {p.name}
@@ -93,6 +108,9 @@ function ModelSettingsForm(): JSX.Element {
             ))}
           </SelectContent>
         </Select>
+        <p className="text-xs text-muted-foreground">
+          未指定时跟随供应商页星标的默认供应商。
+        </p>
       </div>
       <div className="grid gap-1.5">
         <Label>默认对话模型</Label>
@@ -118,13 +136,18 @@ function ModelSettingsForm(): JSX.Element {
         <Select
           value={form.embedding_provider_id ?? ''}
           onValueChange={(v) =>
-            setDraft((d) => ({ ...d, embedding_provider_id: v, embedding_model: null }))
+            setDraft((d) => ({
+              ...d,
+              embedding_provider_id: v === FOLLOW_DEFAULT_PROVIDER ? null : v,
+              embedding_model: null,
+            }))
           }
         >
           <SelectTrigger>
-            <SelectValue placeholder="未设置" />
+            <SelectValue placeholder={followPlaceholder} />
           </SelectTrigger>
           <SelectContent>
+            <SelectItem value={FOLLOW_DEFAULT_PROVIDER}>跟随默认供应商</SelectItem>
             {providers.map((p) => (
               <SelectItem key={p.id} value={p.id}>
                 {p.name}
@@ -132,6 +155,9 @@ function ModelSettingsForm(): JSX.Element {
             ))}
           </SelectContent>
         </Select>
+        <p className="text-xs text-muted-foreground">
+          未指定时跟随供应商页星标的默认供应商。
+        </p>
       </div>
       <div className="grid gap-1.5">
         <Label htmlFor="s-embed-model">Embedding 模型</Label>
@@ -224,7 +250,7 @@ export function SettingsPage(): JSX.Element {
           <CardHeader>
             <CardTitle>模型与检索</CardTitle>
             <CardDescription>
-              默认对话模型与 embedding 模型；对话页右上角可临时切换。
+              默认对话模型与 embedding 模型；未设置时跟随供应商页星标的默认供应商，对话页右上角可临时切换。
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">

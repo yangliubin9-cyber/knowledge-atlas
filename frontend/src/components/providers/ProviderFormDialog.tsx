@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 
-import type { LlmProvider, LlmProviderInput, ProviderType } from '@/api/types';
+import type { LlmProvider, LlmProviderInput } from '@/api/types';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -27,7 +28,6 @@ import { getErrorMessage } from '@/lib/utils';
 
 interface FormState {
   name: string;
-  type: ProviderType;
   baseUrl: string;
   apiKey: string;
   modelsText: string;
@@ -38,7 +38,6 @@ interface FormState {
 
 const EMPTY_FORM: FormState = {
   name: '',
-  type: 'openai-compatible',
   baseUrl: '',
   apiKey: '',
   modelsText: '',
@@ -86,7 +85,6 @@ export function ProviderFormDialog({
     if (provider !== null) {
       setForm({
         name: provider.name,
-        type: provider.type,
         baseUrl: provider.base_url,
         apiKey: '',
         modelsText: provider.models.join(', '),
@@ -115,9 +113,10 @@ export function ProviderFormDialog({
       setError('请填写 API Key');
       return;
     }
+    // 类型固定提交 'auto'：由后端按 Base URL + API Key 自动探测实际类型
     const payload: LlmProviderInput = {
       name: form.name.trim(),
-      type: form.type,
+      type: 'auto',
       base_url: form.baseUrl.trim(),
       models,
       default_model: form.defaultModel !== '' ? form.defaultModel : null,
@@ -159,18 +158,12 @@ export function ProviderFormDialog({
           </div>
           <div className="grid gap-1.5">
             <Label>类型</Label>
-            <Select
-              value={form.type}
-              onValueChange={(v) => setForm((f) => ({ ...f, type: v as ProviderType }))}
-            >
-              <SelectTrigger>
-                <SelectValue placeholder="选择类型" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="openai-compatible">openai-compatible</SelectItem>
-                <SelectItem value="anthropic">anthropic</SelectItem>
-              </SelectContent>
-            </Select>
+            <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-3 py-2">
+              <span className="text-sm text-muted-foreground">
+                自动检测（兼容 OpenAI 兼容 / Anthropic 接口）
+              </span>
+              {isEdit && <Badge variant="secondary">{provider.type}</Badge>}
+            </div>
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor="p-url">Base URL</Label>

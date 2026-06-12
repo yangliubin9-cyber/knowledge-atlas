@@ -12,6 +12,7 @@
 | `INTERNAL_ERROR` | 500 | 未分类服务端错误 | 未捕获异常兜底 | 携 request_id 排查日志 |
 | `PROVIDER_NOT_FOUND` | 404 | LLM 供应商不存在 | 操作的 provider id 无记录 | 刷新供应商列表 |
 | `PROVIDER_TEST_FAILED` | 502 | LLM 供应商连通性测试失败 | 测试调用上游报错 / 超时 | 检查 API Key / endpoint |
+| `PROVIDER_TYPE_DETECT_FAILED` | 400 | LLM 供应商类型自动探测失败 | 创建/更新供应商时 OpenAI 兼容与 Anthropic 两种探测均失败（details 带各自失败摘要） | 检查 Base URL 与 API Key 后重试，或显式传具体 type |
 | `SOURCE_NOT_FOUND` | 404 | 原始文档不存在 | source id 无记录 | 刷新文档列表 |
 | `INGEST_FAILED` | 500 | 文档 ingest 流程失败 | 解析 / 分块 / 嵌入 / 整合任一步失败 | 查看 ingest 任务详情重试 |
 | `CHAT_NO_PROVIDER` | 409 | 无可用 LLM 供应商 | 发起对话时无已配置且启用的供应商 | 先到"供应商"页配置 |

@@ -35,7 +35,9 @@ COPY app ./app
 COPY alembic ./alembic
 COPY alembic.ini ./
 
-RUN mkdir -p /app/data/storage && chown -R appuser:appuser /app
+# /data/storage 是 compose 具名卷挂载点（OBJECT_STORAGE_LOCAL_PATH）；
+# 必须在镜像内预建并 chown，具名卷首次初始化才会继承 appuser 属主（容器非 root 运行）
+RUN mkdir -p /app/data/storage /data/storage && chown -R appuser:appuser /app /data/storage
 USER appuser
 
 EXPOSE 17001

@@ -4,6 +4,7 @@ import { Loader2, ScanSearch } from 'lucide-react';
 import { Markdown } from '@/components/Markdown';
 import { StatsCards } from '@/components/home/StatsCards';
 import { SourcePanel } from '@/components/home/SourcePanel';
+import { WikiPageDialog } from '@/components/home/WikiPageDialog';
 import { WikiPanel } from '@/components/home/WikiPanel';
 import { Button } from '@/components/ui/button';
 import {
@@ -20,6 +21,7 @@ import { getErrorMessage } from '@/lib/utils';
 export function HomePage(): JSX.Element {
   const lint = useWikiLint();
   const [lintOpen, setLintOpen] = useState(false);
+  const [wikiSlug, setWikiSlug] = useState<string | null>(null);
 
   return (
     <div className="h-full overflow-y-auto">
@@ -64,10 +66,15 @@ export function HomePage(): JSX.Element {
             <DialogTitle>知识巡检报告</DialogTitle>
           </DialogHeader>
           <ScrollArea className="max-h-[60vh] pr-3">
-            {lint.data !== undefined && <Markdown content={lint.data.report} />}
+            {lint.data !== undefined && (
+              <Markdown content={lint.data.report} onWikiLink={setWikiSlug} />
+            )}
           </ScrollArea>
         </DialogContent>
       </Dialog>
+
+      {/* 巡检报告内 wiki 内链点击后在此弹层中阅读对应页面 */}
+      <WikiPageDialog slug={wikiSlug} onSlugChange={setWikiSlug} />
     </div>
   );
 }

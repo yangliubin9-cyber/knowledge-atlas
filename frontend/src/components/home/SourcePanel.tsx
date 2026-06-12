@@ -168,6 +168,8 @@ export function SourcePanel(): JSX.Element {
         <input
           ref={inputRef}
           type="file"
+          name="file"
+          aria-label="选择上传文件"
           multiple
           accept={allowedExtensions.map((ext) => `.${ext}`).join(',')}
           className="hidden"

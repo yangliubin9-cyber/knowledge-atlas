@@ -60,6 +60,8 @@ export function ChatInput({
         <div className="flex-1 rounded-xl border border-input bg-card px-4 py-3 shadow-sm transition-soft focus-within:ring-2 focus-within:ring-ring">
           <textarea
             ref={textareaRef}
+            name="message"
+            aria-label="消息输入"
             rows={1}
             value={value}
             disabled={disabled}

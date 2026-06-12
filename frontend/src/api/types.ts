@@ -9,6 +9,9 @@ export interface ListResponse<T> {
 
 export type ProviderType = 'openai-compatible' | 'anthropic';
 
+/** 创建/编辑入参类型：'auto' = 后端按 Base URL + API Key 自动探测实际类型 */
+export type ProviderTypeInput = ProviderType | 'auto';
+
 export interface LlmProvider {
   id: string;
   name: string;
@@ -27,7 +30,7 @@ export interface LlmProvider {
 
 export interface LlmProviderInput {
   name: string;
-  type: ProviderType;
+  type: ProviderTypeInput;
   base_url: string;
   /** 创建时必填；编辑时留空表示不修改 */
   api_key?: string;
